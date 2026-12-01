@@ -1,3 +1,10 @@
+## [1.6.13](https://github.com/martynvdijke/listsync/compare/v1.6.12...v1.6.13) (2026-12-01)
+
+
+### Bug Fixes
+
+* **deps:** update all non-major dependencies ([74eff0e](https://github.com/martynvdijke/listsync/commit/74eff0ef82ec7ec5e81db52c8726c216ab4109fb))
+
 ## [1.6.12](https://github.com/martynvdijke/listsync/compare/v1.6.11...v1.6.12) (2026-11-27)
 
 ## [1.6.11](https://github.com/martynvdijke/listsync/compare/v1.6.10...v1.6.11) (2026-11-26)

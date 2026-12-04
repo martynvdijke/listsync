@@ -1,3 +1,10 @@
+## [1.6.16](https://github.com/martynvdijke/listsync/compare/v1.6.15...v1.6.16) (2026-12-04)
+
+
+### Bug Fixes
+
+* **trmnl:** use an available Ruby for the lint job ([dbd4fca](https://github.com/martynvdijke/listsync/commit/dbd4fcafb93b29f719dd7bd36912fd9ef2da22c8))
+
 ## [1.6.15](https://github.com/martynvdijke/listsync/compare/v1.6.14...v1.6.15) (2026-12-03)
 
 ## [1.6.14](https://github.com/martynvdijke/listsync/compare/v1.6.13...v1.6.14) (2026-12-02)

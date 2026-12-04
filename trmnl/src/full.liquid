@@ -1,0 +1,72 @@
+<div class="layout layout--col layout--stretch gap">
+  {% if error %}
+    <div class="item">
+      <span class="value value--medium">{{ error }}</span>
+    </div>
+  {% else %}
+    <div class="item">
+      <div class="content">
+        <span class="label">Success rate</span>
+        <span class="value value--large">{{ success_rate | round: 1 }}%</span>
+      </div>
+    </div>
+    <div class="hr"></div>
+    <div class="grid grid--cols-3">
+      <div class="item">
+        <div class="content">
+          <span class="label">Processed</span>
+          <span class="value value--medium">{{ total_processed }}</span>
+        </div>
+      </div>
+      <div class="item">
+        <div class="content">
+          <span class="label">Requested</span>
+          <span class="value value--medium">{{ total_requested }}</span>
+        </div>
+      </div>
+      <div class="item">
+        <div class="content">
+          <span class="label">Errors</span>
+          <span class="value value--medium">{{ total_errors }}</span>
+        </div>
+      </div>
+    </div>
+    <div class="hr"></div>
+    <div class="grid grid--cols-2">
+      <div class="item">
+        <div class="content">
+          <span class="label">Available</span>
+          <span class="value value--small">{{ breakdown.available }}</span>
+        </div>
+      </div>
+      <div class="item">
+        <div class="content">
+          <span class="label">Already requested</span>
+          <span class="value value--small">{{ breakdown.already_requested }}</span>
+        </div>
+      </div>
+      <div class="item">
+        <div class="content">
+          <span class="label">Skipped</span>
+          <span class="value value--small">{{ breakdown.skipped }}</span>
+        </div>
+      </div>
+      <div class="item">
+        <div class="content">
+          <span class="label">Duplicates</span>
+          <span class="value value--small">{{ duplicates_in_current_sync }}</span>
+        </div>
+      </div>
+    </div>
+    {% if last_updated %}
+    <div class="item">
+      <div class="content">
+        <span class="label">Updated {{ last_updated }}</span>
+      </div>
+    </div>
+    {% endif %}
+  {% endif %}
+  <div class="title_bar">
+    <span class="title">Listsync</span>
+  </div>
+</div>

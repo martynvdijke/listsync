@@ -1,0 +1,24 @@
+<div class="layout layout--col gap">
+  <div class="item">
+    <div class="content">
+      <span class="label">Success rate</span>
+      <span class="value value--medium">{{ success_rate | round: 1 }}%</span>
+    </div>
+  </div>
+  <div class="hr"></div>
+  <div class="item">
+    <div class="content">
+      <span class="label">Processed</span>
+      <span class="value value--medium">{{ total_processed }}</span>
+    </div>
+  </div>
+  <div class="item">
+    <div class="content">
+      <span class="label">Errors</span>
+      <span class="value value--medium">{{ total_errors }}</span>
+    </div>
+  </div>
+</div>
+<div class="title_bar">
+  <span class="title">Listsync</span>
+</div>

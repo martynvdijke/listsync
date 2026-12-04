@@ -7,7 +7,7 @@ polling_verb: get
 framework_version: latest
 serverless_language:
 polling_url: "{{url}}/api/stats/sync"
-polling_headers: ''
+polling_headers: 'Authorization=Bearer {{api_token}}'
 polling_body: ''
 id: 560368
 oauth_enabled: 'false'
@@ -31,6 +31,12 @@ oauth_expiry_field_name: ''
 oauth_expiry_strategy: ''
 oauth_fixed_expiry_ms: ''
 custom_fields:
+- keyname: api_token
+  field_type: password
+  name: Listsync API token
+  description: The value of LISTS_SYNC_API_TOKEN configured on your Listsync server
+  placeholder: Your Listsync API token
+  help_text: Leave blank only if token authentication is disabled
 - keyname: bio
   name: About This Plugin
   category: entertainment

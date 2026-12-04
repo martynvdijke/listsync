@@ -9,7 +9,7 @@ serverless_language:
 polling_url: "{{url}}/api/stats/sync"
 polling_headers: ''
 polling_body: ''
-id:
+id: 560368
 oauth_enabled: 'false'
 oauth_pkce_enabled: 'no'
 oauth_authorize_url: ''

@@ -5,5 +5,5 @@ Authors: Soluify Team
 Version: 0.6.7
 """
 
-__version__ = "1.6.16"
+__version__ = "1.6.17"
 __author__ = "Soluify"

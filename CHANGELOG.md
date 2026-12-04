@@ -1,3 +1,10 @@
+## [1.6.17](https://github.com/martynvdijke/listsync/compare/v1.6.16...v1.6.17) (2026-12-04)
+
+
+### Bug Fixes
+
+* **trmnl:** lint and push the plugin at trmnl/ root ([dae04d1](https://github.com/martynvdijke/listsync/commit/dae04d1d6e8bcf1934fa063009b563d4f10eb447))
+
 ## [1.6.16](https://github.com/martynvdijke/listsync/compare/v1.6.15...v1.6.16) (2026-12-04)
 
 

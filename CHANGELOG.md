@@ -1,3 +1,10 @@
+# [1.8.0](https://github.com/martynvdijke/listsync/compare/v1.7.0...v1.8.0) (2026-12-04)
+
+
+### Features
+
+* **trmnl:** poll the public Listsync health endpoint ([12e51da](https://github.com/martynvdijke/listsync/commit/12e51da0a2c741aa2276483812c83a4838e63801))
+
 # [1.7.0](https://github.com/martynvdijke/listsync/compare/v1.6.17...v1.7.0) (2026-12-04)
 
 

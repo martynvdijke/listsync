@@ -6,8 +6,8 @@ static_data: ''
 polling_verb: get
 framework_version: latest
 serverless_language:
-polling_url: "{{url}}/api/stats/sync"
-polling_headers: 'Authorization=Bearer {{api_token}}'
+polling_url: "{{url}}/api/system/health"
+polling_headers: ''
 polling_body: ''
 id: 560368
 oauth_enabled: 'false'
@@ -31,17 +31,11 @@ oauth_expiry_field_name: ''
 oauth_expiry_strategy: ''
 oauth_fixed_expiry_ms: ''
 custom_fields:
-- keyname: api_token
-  field_type: password
-  name: Listsync API token
-  description: The value of LISTS_SYNC_API_TOKEN configured on your Listsync server
-  placeholder: Your Listsync API token
-  help_text: Leave blank only if token authentication is disabled
 - keyname: bio
   name: About This Plugin
   category: entertainment
   field_type: author_bio
-  description: Shows the latest Listsync run - how many items were processed, requested and skipped, plus the overall success rate.
+  description: Shows the health of your Listsync server and when the last and next sync ran.
   github_url: https://github.com/martynvdijke/listsync
   learn_more_url: https://github.com/martynvdijke/listsync
   email_address: martyn@vandijke.xyz
@@ -51,6 +45,6 @@ custom_fields:
   description: The base URL of your Listsync server
   placeholder: https://listsync.example.com
   help_text: Please include http:// or https://
-name: Listsync Stats
-description: Latest sync results from Listsync
-refresh_interval: 60
+name: Listsync Status
+description: Sync status for Listsync
+refresh_interval: 15

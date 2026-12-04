@@ -6,28 +6,22 @@
   {% else %}
     <div class="item">
       <div class="content">
-        <span class="label">Success rate</span>
-        <span class="value value--large">{{ success_rate | round: 1 }}%</span>
+        <span class="label">Sync status</span>
+        <span class="value value--large">{{ sync_status | default: "unknown" | capitalize }}</span>
       </div>
     </div>
     <div class="hr"></div>
-    <div class="grid grid--cols-3">
+    <div class="grid grid--cols-2">
       <div class="item">
         <div class="content">
-          <span class="label">Processed</span>
-          <span class="value value--medium">{{ total_processed }}</span>
+          <span class="label">Last sync</span>
+          <span class="value value--medium">{% if last_sync %}{{ last_sync | date: "%b %d, %H:%M" }}{% else %}Never{% endif %}</span>
         </div>
       </div>
       <div class="item">
         <div class="content">
-          <span class="label">Requested</span>
-          <span class="value value--medium">{{ total_requested }}</span>
-        </div>
-      </div>
-      <div class="item">
-        <div class="content">
-          <span class="label">Errors</span>
-          <span class="value value--medium">{{ total_errors }}</span>
+          <span class="label">Next sync</span>
+          <span class="value value--medium">{% if next_sync %}{{ next_sync | date: "%b %d, %H:%M" }}{% else %}Not scheduled{% endif %}</span>
         </div>
       </div>
     </div>
@@ -35,36 +29,17 @@
     <div class="grid grid--cols-2">
       <div class="item">
         <div class="content">
-          <span class="label">Available</span>
-          <span class="value value--small">{{ breakdown.available }}</span>
+          <span class="label">Database</span>
+          <span class="value value--small">{% if database %}Online{% else %}Offline{% endif %}</span>
         </div>
       </div>
       <div class="item">
         <div class="content">
-          <span class="label">Already requested</span>
-          <span class="value value--small">{{ breakdown.already_requested }}</span>
-        </div>
-      </div>
-      <div class="item">
-        <div class="content">
-          <span class="label">Skipped</span>
-          <span class="value value--small">{{ breakdown.skipped }}</span>
-        </div>
-      </div>
-      <div class="item">
-        <div class="content">
-          <span class="label">Duplicates</span>
-          <span class="value value--small">{{ duplicates_in_current_sync }}</span>
+          <span class="label">Process</span>
+          <span class="value value--small">{% if process %}Running{% else %}Down{% endif %}</span>
         </div>
       </div>
     </div>
-    {% if last_updated %}
-    <div class="item">
-      <div class="content">
-        <span class="label">Updated {{ last_updated }}</span>
-      </div>
-    </div>
-    {% endif %}
   {% endif %}
   <div class="title_bar">
     <span class="title">Listsync</span>

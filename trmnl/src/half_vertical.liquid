@@ -1,21 +1,21 @@
 <div class="layout layout--col gap">
   <div class="item">
     <div class="content">
-      <span class="label">Success rate</span>
-      <span class="value value--medium">{{ success_rate | round: 1 }}%</span>
+      <span class="label">Sync status</span>
+      <span class="value value--medium">{{ sync_status | default: "unknown" | capitalize }}</span>
     </div>
   </div>
   <div class="hr"></div>
   <div class="item">
     <div class="content">
-      <span class="label">Processed</span>
-      <span class="value value--medium">{{ total_processed }}</span>
+      <span class="label">Last sync</span>
+      <span class="value value--small">{% if last_sync %}{{ last_sync | date: "%b %d, %H:%M" }}{% else %}Never{% endif %}</span>
     </div>
   </div>
   <div class="item">
     <div class="content">
-      <span class="label">Errors</span>
-      <span class="value value--medium">{{ total_errors }}</span>
+      <span class="label">Next sync</span>
+      <span class="value value--small">{% if next_sync %}{{ next_sync | date: "%b %d, %H:%M" }}{% else %}Not scheduled{% endif %}</span>
     </div>
   </div>
 </div>

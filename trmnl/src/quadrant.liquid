@@ -2,13 +2,13 @@
   <div class="grid grid--cols-1">
     <div class="item">
       <div class="content">
-        <span class="value value--medium">{{ success_rate | round: 1 }}%</span>
-        <span class="label">success rate</span>
+        <span class="value value--medium">{{ sync_status | default: "unknown" | capitalize }}</span>
+        <span class="label">sync status</span>
       </div>
     </div>
     <div class="item">
       <div class="content">
-        <span class="label">{{ total_processed }} processed · {{ total_errors }} errors</span>
+        <span class="label">{% if last_sync %}Last {{ last_sync | date: "%b %d, %H:%M" }}{% else %}No sync yet{% endif %}</span>
       </div>
     </div>
   </div>

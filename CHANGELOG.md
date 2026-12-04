@@ -1,3 +1,10 @@
+# [1.7.0](https://github.com/martynvdijke/listsync/compare/v1.6.17...v1.7.0) (2026-12-04)
+
+
+### Features
+
+* **trmnl:** authenticate against a protected Listsync ([88bdce1](https://github.com/martynvdijke/listsync/commit/88bdce1255697eedd81a6f771199aa86889aec81))
+
 ## [1.6.17](https://github.com/martynvdijke/listsync/compare/v1.6.16...v1.6.17) (2026-12-04)
 
 

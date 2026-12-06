@@ -6,7 +6,7 @@ import logging
 import re
 from typing import Any
 
-from seleniumbase import SB
+from list_sync.utils.helpers import uc_browser
 
 from . import register_provider
 
@@ -29,7 +29,7 @@ def fetch_mdblist_list(list_id: str) -> list[dict[str, Any]]:
     logging.info(f"Fetching MDBList: {list_id}")
 
     try:
-        with SB(uc=True, headless=True) as sb:
+        with uc_browser(uc=True, headless=True) as sb:
             # Handle full URLs vs list IDs
             if list_id.startswith(("http://", "https://")):
                 url = list_id.rstrip("/")  # Use the provided URL directly

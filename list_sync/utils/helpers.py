@@ -2,6 +2,7 @@
 Helper utilities shared across the application.
 """
 
+import contextlib
 import logging
 import os
 import re
@@ -136,6 +137,85 @@ def format_time_remaining(seconds):
     return f"{int(hours)}h {int(minutes)}m {int(secs)}s"
 
 
+def reap_zombie_children():
+    """
+    Reap zombie (already-exited) children of the current process.
+
+    ``seleniumbase``'s undetected-chromedriver mode launches a ``uc_driver``
+    helper process for every ``SB(uc=True, ...)`` session. Closing the session
+    terminates that helper, but nothing calls ``wait()`` on it, so it stays
+    behind as a ``<defunct>`` entry. A long-running sync loop therefore
+    accumulates one zombie per browser session until the process restarts.
+
+    Only children of this process are touched, so unrelated subprocesses are
+    unaffected.
+
+    Returns:
+        int: Number of zombie children that were reaped
+    """
+    try:
+        entries = os.listdir("/proc")
+    except OSError:
+        return 0
+
+    own_pid = os.getpid()
+    reaped = 0
+
+    for entry in entries:
+        if not entry.isdigit():
+            continue
+        pid = int(entry)
+        try:
+            with open(f"/proc/{pid}/stat", "rb") as stat_file:
+                stat = stat_file.read()
+        except OSError:
+            continue
+
+        # The comm field (field 2) is wrapped in parentheses and may itself
+        # contain spaces or parentheses, so split after the last ")".
+        closing_paren = stat.rfind(b")")
+        if closing_paren < 0:
+            continue
+        fields = stat[closing_paren + 1 :].split()
+        # After the comm field: state, ppid, ...
+        if len(fields) < 2 or fields[0] != b"Z":
+            continue
+        if int(fields[1]) != own_pid:
+            continue
+
+        try:
+            os.waitpid(pid, os.WNOHANG)
+        except OSError:
+            continue
+        reaped += 1
+
+    return reaped
+
+
+@contextlib.contextmanager
+def uc_browser(**kwargs):
+    """
+    Open a seleniumbase ``SB`` session and reap its helper processes on exit.
+
+    Use this instead of ``with SB(...) as sb`` so that the undetected-chromedriver
+    helper process is collected rather than left as a zombie. Accepts the same
+    keyword arguments as ``SB``.
+
+    Args:
+        **kwargs: Keyword arguments forwarded to ``seleniumbase.SB``
+
+    Yields:
+        The active seleniumbase browser object
+    """
+    try:
+        with SB(**kwargs) as sb:
+            yield sb
+    finally:
+        reaped = reap_zombie_children()
+        if reaped:
+            logging.debug("Reaped %d zombie child process(es)", reaped)
+
+
 def init_selenium_driver():
     """
     Initialize Selenium driver to ensure it's working properly.
@@ -156,7 +236,9 @@ def init_selenium_driver():
             f"--user-data-dir=/tmp/chrome-data-{os.getpid()}",
         ]
 
-        with SB(uc=True, headless=True, browser="chrome", chromium_arg=" ".join(chrome_options), xvfb=True) as sb:
+        with uc_browser(
+            uc=True, headless=True, browser="chrome", chromium_arg=" ".join(chrome_options), xvfb=True
+        ) as sb:
             logging.info("Chrome version: " + sb.execute_script("return navigator.userAgent"))
             sb.get("about:blank")
         logging.info("Successfully initialized Selenium driver")

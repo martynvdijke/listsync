@@ -13,7 +13,7 @@ import urllib.request
 import zlib
 from typing import Any
 
-from seleniumbase import SB
+from list_sync.utils.helpers import uc_browser
 
 from . import SyncCancelledException, check_and_raise_if_cancelled, register_provider
 
@@ -551,7 +551,7 @@ def fetch_imdb_list(list_id: str) -> list[dict[str, Any]]:
     logging.info("Falling back to browser-based IMDb scrape")
 
     try:
-        with SB(uc=True, headless=True) as sb:
+        with uc_browser(uc=True, headless=True) as sb:
             logging.info(f"Attempting to load URL: {url}")
             sb.open(url)
 

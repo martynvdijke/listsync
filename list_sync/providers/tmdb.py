@@ -7,7 +7,8 @@ import re
 from typing import Any
 
 import requests
-from seleniumbase import SB
+
+from list_sync.utils.helpers import uc_browser
 
 from . import register_provider
 
@@ -181,7 +182,7 @@ def _fetch_tmdb_list_scraping(list_id: str) -> list[dict[str, Any]]:
     logging.info(f"Fetching TMDB list via web scraping: {list_id}")
 
     try:
-        with SB(uc=True, headless=True) as sb:
+        with uc_browser(uc=True, headless=True) as sb:
             # Handle full URLs vs list IDs
             if list_id.startswith(("http://", "https://")):
                 url = list_id.rstrip("/")

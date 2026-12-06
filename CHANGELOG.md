@@ -1,3 +1,10 @@
+## [1.8.2](https://github.com/martynvdijke/listsync/compare/v1.8.1...v1.8.2) (2026-12-06)
+
+
+### Bug Fixes
+
+* **helpers:** reap undetected-chromedriver zombies after each browser session ([3ada1eb](https://github.com/martynvdijke/listsync/commit/3ada1ebb9910517d9572f9e4f57087373c15f562))
+
 ## [1.8.1](https://github.com/martynvdijke/listsync/compare/v1.8.0...v1.8.1) (2026-12-06)
 
 # [1.8.0](https://github.com/martynvdijke/listsync/compare/v1.7.0...v1.8.0) (2026-12-04)

@@ -1,3 +1,10 @@
+## [1.8.3](https://github.com/martynvdijke/listsync/compare/v1.8.2...v1.8.3) (2026-12-06)
+
+
+### Bug Fixes
+
+* **trmnl:** correct layout primitives and error states ([1ee1d6a](https://github.com/martynvdijke/listsync/commit/1ee1d6a3b2b7894c9152e91a68706e6051e5fc43))
+
 ## [1.8.2](https://github.com/martynvdijke/listsync/compare/v1.8.1...v1.8.2) (2026-12-06)
 
 

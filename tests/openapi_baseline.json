@@ -2054,6 +2054,74 @@
         "summary": "Request Single Media"
       }
     },
+    "/api/notifications/push/register": {
+      "post": {
+        "description": "Store the browser's FCM token against the signed-in user.",
+        "operationId": "register_push_token_api_notifications_push_register_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Register Push Token"
+      }
+    },
+    "/api/notifications/push/status": {
+      "get": {
+        "description": "Report whether web push is available and how many devices are registered.",
+        "operationId": "push_status_api_notifications_push_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Push Status"
+      }
+    },
+    "/api/notifications/push/test": {
+      "post": {
+        "description": "Send a test notification to the calling user's registered devices.",
+        "operationId": "test_push_notification_api_notifications_push_test_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Test Push Notification"
+      }
+    },
+    "/api/notifications/push/unregister": {
+      "post": {
+        "description": "Remove one browser token (called when the user disables notifications).",
+        "operationId": "unregister_push_token_api_notifications_push_unregister_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Unregister Push Token"
+      }
+    },
     "/api/notifications/test": {
       "post": {
         "description": "Send a test notification to verify the Gotify configuration",

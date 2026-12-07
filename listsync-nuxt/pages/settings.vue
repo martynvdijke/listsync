@@ -8,7 +8,7 @@
             Settings
           </span>
           <!-- Unsaved Changes Indicator -->
-          <span 
+          <span
             v-if="hasUnsavedChanges"
             class="inline-flex items-center gap-2 px-3 py-1 text-sm font-semibold text-amber-400 bg-amber-500/10 border border-amber-500/30 rounded-lg animate-pulse-slow"
           >
@@ -102,6 +102,9 @@
             v-model="settings.notifications"
             @test-gotify="testGotifyNotification"
           />
+
+          <!-- Browser push (Firebase Cloud Messaging) -->
+          <PushNotificationSettings />
         </div>
 
         <!-- Advanced Tab -->
@@ -125,7 +128,7 @@
     </Card>
 
     <!-- Save Footer (Sticky on mobile) -->
-    <div 
+    <div
       v-if="hasUnsavedChanges"
       class="fixed bottom-0 left-0 right-0 lg:hidden bg-gradient-to-r from-amber-500/20 to-orange-500/20 backdrop-blur-lg border-t-2 border-amber-500/50 p-4 z-40 shadow-2xl shadow-amber-500/20"
     >
@@ -256,13 +259,13 @@ watch(settings, () => {
 const loadSettings = async () => {
   try {
     const api = useApiService()
-    
+
     // Fetch both config and sync interval
     const [config, syncIntervalData] = await Promise.all([
       api.getConfig(),
       api.getSyncInterval()
     ])
-    
+
     // Map API response to settings
     if (config) {
       settings.value.overseerr = {
@@ -271,36 +274,36 @@ const loadSettings = async () => {
         userId: config.overseerr_user_id || '',
         enable4k: config.overseerr_4k || false,
       }
-      
+
       settings.value.traktApi = {
         clientId: config.trakt_client_id || '',
         specialItemsLimit: config.trakt_special_items_limit || 20,
       }
-      
+
       settings.value.tmdbApi = {
         apiKey: config.tmdb_key || '',
       }
-      
+
       // Use database sync interval if available, otherwise use environment
       settings.value.sync = {
         interval: syncIntervalData?.interval_hours || config.sync_interval || 24,
         automatedMode: config.auto_sync || true,
         timezone: config.timezone || 'UTC',
       }
-      
+
       settings.value.notifications = {
         gotifyUrl: config.gotify_url || '',
         gotifyToken: config.gotify_token || '',
         gotifyEnabled: config.gotify_enabled || false,
       }
-      
+
       settings.value.serviceEndpoints = {
         frontendDomain: config.frontend_domain || 'http://localhost:3222',
         backendDomain: config.backend_domain || 'http://localhost:4222',
         nuxtPublicApiUrl: config.nuxt_public_api_url || 'http://localhost:4222',
       }
     }
-    
+
     // Reset unsaved changes flag after loading
     await nextTick()
     hasUnsavedChanges.value = false
@@ -314,10 +317,10 @@ const handleSave = async () => {
   isSaving.value = true
   try {
     const api = useApiService()
-    
+
     // Update sync interval in database (this is the active config)
     await api.updateSyncInterval(settings.value.sync.interval)
-    
+
     // Prepare payload for other settings
     const payload = {
       // Seerr Configuration
@@ -325,30 +328,30 @@ const handleSave = async () => {
       overseerr_api_key: settings.value.overseerr.apiKey,
       overseerr_user_id: settings.value.overseerr.userId,
       overseerr_4k: settings.value.overseerr.enable4k,
-      
+
       // Trakt API
       trakt_client_id: settings.value.traktApi.clientId,
       trakt_special_items_limit: settings.value.traktApi.specialItemsLimit,
-      
+
       // TMDB API
       tmdb_key: settings.value.tmdbApi.apiKey,
-      
+
       // Sync Settings
       sync_interval: settings.value.sync.interval,
       auto_sync: settings.value.sync.automatedMode,
       timezone: settings.value.sync.timezone,
-      
+
       // Notifications
       gotify_url: settings.value.notifications.gotifyUrl,
       gotify_token: settings.value.notifications.gotifyToken,
       gotify_enabled: settings.value.notifications.gotifyEnabled,
-      
+
       // Service Endpoints
       frontend_domain: settings.value.serviceEndpoints.frontendDomain,
       backend_domain: settings.value.serviceEndpoints.backendDomain,
       nuxt_public_api_url: settings.value.serviceEndpoints.nuxtPublicApiUrl,
     }
-    
+
     await api.updateConfig(payload)
     hasUnsavedChanges.value = false
     showSuccess('Settings Saved', 'Sync interval updated in database. Other settings require container restart.')
@@ -370,7 +373,7 @@ const testOverseerrConnection = async () => {
   try {
     const api = useApiService()
     const status = await api.checkOverseerr()
-    
+
     if (status.isConnected) {
       showSuccess('Connection Successful', 'Seerr is connected and working')
     } else {

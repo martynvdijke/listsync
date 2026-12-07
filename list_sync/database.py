@@ -408,7 +408,7 @@ def init_database():
         try:
             # Check if we need to backfill (if there are NULL values)
             cursor.execute("""
-                SELECT COUNT(*) FROM synced_items 
+                SELECT COUNT(*) FROM synced_items
                 WHERE source_list_type IS NULL AND id IN (SELECT DISTINCT item_id FROM item_lists)
             """)
             null_count = cursor.fetchone()[0]
@@ -431,7 +431,7 @@ def init_database():
                         ORDER BY synced_at DESC
                         LIMIT 1
                     )
-                    WHERE source_list_type IS NULL 
+                    WHERE source_list_type IS NULL
                     AND id IN (SELECT DISTINCT item_id FROM item_lists)
                 """)
 
@@ -893,7 +893,7 @@ def save_sync_result(
                 # Item already exists, just update status if needed
                 cursor.execute(
                     """
-                    UPDATE synced_items 
+                    UPDATE synced_items
                     SET status = ?, title = ?, media_type = ?, year = ?, imdb_id = ?, tmdb_id = ?,
                         source_list_type = ?, source_list_id = ?
                     WHERE id = ?
@@ -904,7 +904,7 @@ def save_sync_result(
                 # Insert new item
                 cursor.execute(
                     """
-                    INSERT INTO synced_items 
+                    INSERT INTO synced_items
                     (title, media_type, year, imdb_id, tmdb_id, overseerr_id, status, last_synced, source_list_type, source_list_id)
                     VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?)
                 """,
@@ -915,8 +915,8 @@ def save_sync_result(
             # Update existing item
             cursor.execute(
                 """
-                    UPDATE synced_items 
-                    SET title = ?, media_type = ?, year = ?, imdb_id = ?, tmdb_id = ?, 
+                    UPDATE synced_items
+                    SET title = ?, media_type = ?, year = ?, imdb_id = ?, tmdb_id = ?,
                         overseerr_id = ?, status = ?, last_synced = CURRENT_TIMESTAMP,
                         source_list_type = ?, source_list_id = ?
                     WHERE id = ?
@@ -927,7 +927,7 @@ def save_sync_result(
             # Insert new item
             cursor.execute(
                 """
-                    INSERT INTO synced_items 
+                    INSERT INTO synced_items
                     (title, media_type, year, imdb_id, tmdb_id, overseerr_id, status, last_synced, source_list_type, source_list_id)
                     VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?)
                 """,
@@ -964,8 +964,8 @@ def get_item_lists(item_id: int) -> list[dict[str, str]]:
         cursor = conn.cursor()
         cursor.execute(
             """
-            SELECT list_type, list_id 
-            FROM item_lists 
+            SELECT list_type, list_id
+            FROM item_lists
             WHERE item_id = ?
         """,
             (item_id,),
@@ -991,7 +991,7 @@ def get_list_items(list_type: str, list_id: str) -> list[dict[str, Any]]:
         cursor = conn.cursor()
         cursor.execute(
             """
-            SELECT si.id, si.title, si.media_type, si.year, si.imdb_id, si.tmdb_id, 
+            SELECT si.id, si.title, si.media_type, si.year, si.imdb_id, si.tmdb_id,
                    si.overseerr_id, si.status, si.last_synced
             FROM synced_items si
             INNER JOIN item_lists il ON si.id = il.item_id
@@ -1031,9 +1031,9 @@ def get_sync_stats() -> dict[str, int]:
     with sqlite3.connect(DB_FILE) as conn:
         cursor = conn.cursor()
         cursor.execute("""
-            SELECT status, COUNT(*) 
-            FROM synced_items 
-            WHERE last_synced > datetime('now', '-7 days') 
+            SELECT status, COUNT(*)
+            FROM synced_items
+            WHERE last_synced > datetime('now', '-7 days')
             GROUP BY status
         """)
         stats = dict(cursor.fetchall())
@@ -1508,6 +1508,20 @@ def create_settings_tables():
             VALUES (1, 0)
         """)
 
+        # Browser push registrations. One row per FCM registration token; the
+        # email records which signed-in user registered the device.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS fcm_tokens (
+                token TEXT PRIMARY KEY,
+                user_email TEXT NOT NULL DEFAULT '',
+                user_name TEXT NOT NULL DEFAULT '',
+                user_agent TEXT NOT NULL DEFAULT '',
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                last_seen TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_fcm_tokens_user ON fcm_tokens(user_email)")
+
         conn.commit()
         logging.info("Configuration tables initialized")
 
@@ -1526,7 +1540,7 @@ def save_setting(key: str, value: str, is_encrypted: bool = False, setting_type:
         cursor = conn.cursor()
         cursor.execute(
             """
-            INSERT OR REPLACE INTO app_settings 
+            INSERT OR REPLACE INTO app_settings
             (key, value, is_encrypted, setting_type, updated_at)
             VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
         """,
@@ -1623,6 +1637,92 @@ def count_settings() -> int:
     with sqlite3.connect(DB_FILE) as conn:
         cursor = conn.cursor()
         cursor.execute("SELECT COUNT(*) FROM app_settings")
+        result = cursor.fetchone()
+        return result[0] if result else 0
+
+
+# ============================================================================
+# Browser push (FCM) registrations
+# ============================================================================
+
+
+def register_fcm_token(
+    token: str,
+    user_email: str = "",
+    user_name: str = "",
+    user_agent: str = "",
+) -> None:
+    """Store or refresh one browser push registration token."""
+    with sqlite3.connect(DB_FILE) as conn:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            INSERT INTO fcm_tokens (token, user_email, user_name, user_agent)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(token) DO UPDATE SET
+                user_email = excluded.user_email,
+                user_name = excluded.user_name,
+                user_agent = excluded.user_agent,
+                last_seen = CURRENT_TIMESTAMP
+            """,
+            (token, user_email, user_name, user_agent),
+        )
+        conn.commit()
+
+
+def unregister_fcm_token(token: str, user_email: str | None = None) -> int:
+    """Delete a push registration token, optionally scoped to one user."""
+    with sqlite3.connect(DB_FILE) as conn:
+        cursor = conn.cursor()
+        if user_email:
+            cursor.execute("DELETE FROM fcm_tokens WHERE token = ? AND user_email = ?", (token, user_email))
+        else:
+            cursor.execute("DELETE FROM fcm_tokens WHERE token = ?", (token,))
+        deleted = cursor.rowcount
+        conn.commit()
+        return deleted
+
+
+def delete_fcm_tokens(tokens: Sequence[str]) -> int:
+    """Delete several stale push registration tokens."""
+    if not tokens:
+        return 0
+    placeholders = ",".join("?" for _ in tokens)
+    with sqlite3.connect(DB_FILE) as conn:
+        cursor = conn.cursor()
+        cursor.execute(f"DELETE FROM fcm_tokens WHERE token IN ({placeholders})", tuple(tokens))
+        deleted = cursor.rowcount
+        conn.commit()
+        return deleted
+
+
+def list_fcm_tokens(user_email: str | None = None) -> list[dict[str, Any]]:
+    """Return stored push registrations, newest first."""
+    with sqlite3.connect(DB_FILE) as conn:
+        conn.row_factory = sqlite3.Row
+        cursor = conn.cursor()
+        if user_email:
+            cursor.execute(
+                "SELECT token, user_email, user_name, user_agent, created_at, last_seen "
+                "FROM fcm_tokens WHERE user_email = ? ORDER BY last_seen DESC",
+                (user_email,),
+            )
+        else:
+            cursor.execute(
+                "SELECT token, user_email, user_name, user_agent, created_at, last_seen "
+                "FROM fcm_tokens ORDER BY last_seen DESC"
+            )
+        return [dict(row) for row in cursor.fetchall()]
+
+
+def count_fcm_tokens(user_email: str | None = None) -> int:
+    """Count push registrations, optionally for one user."""
+    with sqlite3.connect(DB_FILE) as conn:
+        cursor = conn.cursor()
+        if user_email:
+            cursor.execute("SELECT COUNT(*) FROM fcm_tokens WHERE user_email = ?", (user_email,))
+        else:
+            cursor.execute("SELECT COUNT(*) FROM fcm_tokens")
         result = cursor.fetchone()
         return result[0] if result else 0
 
@@ -1760,7 +1860,7 @@ def save_collection_sync_result(franchise_name: str, item_count: int | None = No
         list_url = None
 
         cursor.execute(
-            """INSERT OR REPLACE INTO lists (list_type, list_id, list_url, item_count, last_synced) 
+            """INSERT OR REPLACE INTO lists (list_type, list_id, list_url, item_count, last_synced)
                VALUES (?, ?, ?, ?, ?)""",
             ("collections", franchise_name, list_url, item_count or 0, datetime.now()),
         )

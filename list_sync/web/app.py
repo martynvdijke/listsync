@@ -69,6 +69,7 @@ def create_app() -> FastAPI:
         images,
         lists,
         logs,
+        push,
         settings,
         sync,
         sync_history,
@@ -108,6 +109,7 @@ def create_app() -> FastAPI:
         settings.router,
         sync_history.router,
         images.router,
+        push.router,
     ):
         app.include_router(router)
 

@@ -279,6 +279,10 @@ export function isPublicPath(pathname: string): boolean {
   if (pathname === '/login' || pathname.startsWith('/login/')) return true
   if (pathname === '/api/auth/session') return true
   if (pathname === '/api/system/health') return true
+  // The service worker contains only the public Firebase web config. Browsers
+  // fetch it without an authenticated page context during registration/update,
+  // so it must not redirect to the login page.
+  if (pathname === '/firebase-messaging-sw.js') return true
   if (pathname === '/favicon.ico' || pathname === '/robots.txt') return true
   if (pathname.startsWith('/_nuxt/') || pathname === '/__nuxt' || pathname.startsWith('/_ipx/')) {
     return true

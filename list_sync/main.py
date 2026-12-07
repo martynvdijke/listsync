@@ -29,6 +29,7 @@ from .database import (
     update_list_sync_info,
     update_sync_lists_in_db,
 )
+from .notifications.fcm import send_to_fcm
 from .notifications.gotify import send_to_gotify
 from .providers import SyncCancelledException, get_provider
 from .providers.imdb import ImdbListNotFoundError
@@ -1514,7 +1515,7 @@ def automated_sync(
             # OLD CODE BELOW - Replaced with run_sync() call above
             """
             list_ids = load_list_ids()
-            
+
             if not list_ids:
                 logging.warning("No lists configured, checking for environment variables")
                 # Try to load from environment
@@ -1525,13 +1526,13 @@ def automated_sync(
                 else:
                     logging.error("No lists configured in database or environment")
                     return False
-            
+
             media_items, synced_lists = fetch_media_from_lists(list_ids)
-            
+
             if not media_items:
                 logging.warning("No media items found in configured lists")
                 return False
-            
+
             # Update item counts and last_synced timestamps in database for all processed lists
             for list_info in synced_lists:
                 try:
@@ -1539,7 +1540,7 @@ def automated_sync(
                     logging.info(f"Updated sync info for {list_info['type']} list {list_info['id']}: {list_info['item_count']} items")
                 except Exception as e:
                     logging.warning(f"Failed to update sync info for {list_info['type']} list {list_info['id']}: {e}")
-            
+
             # Perform the sync
             sync_results = sync_media_to_overseerr(
                 media_items,
@@ -1548,13 +1549,14 @@ def automated_sync(
                 is_4k=is_4k,
                 automated_mode=automated_mode
             )
-            
+
             # Display summary
             summary_text = str(sync_results)
             display_summary(sync_results)
-            
+
             send_to_gotify(summary_text, sync_results, automated=automated_mode)
-            
+            send_to_fcm(summary_text, automated=automated_mode)
+
             """
             # OLD CODE END
 
@@ -1780,6 +1782,7 @@ def run_sync(
 
         if not dry_run:
             send_to_gotify(summary_text, sync_results, automated=automated_mode)
+            send_to_fcm(summary_text, automated=automated_mode)
 
         # A cancelled sync must not be recorded as a successful one
         cancelled = getattr(sync_results, "cancelled", False)
@@ -2001,6 +2004,7 @@ def sync_single_list(
             if not dry_run:
                 summary_text = f"Single list sync completed for {list_type}:{list_id}"
                 send_to_gotify(summary_text, sync_results, automated=True, is_single_list=True)
+                send_to_fcm(summary_text, automated=True, is_single_list=True)
 
             # Log sync complete with clear marker
             sync_end_marker = f"========== SYNC COMPLETE [SINGLE] - Session: {session_id} - List: {list_type}:{list_id} - Status: SUCCESS =========="

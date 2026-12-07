@@ -9,7 +9,7 @@ export default defineNuxtConfig({
   hooks: {
     'build:before': () => {
       const nuxtDir = join(process.cwd(), '.nuxt')
-      
+
       // Ensure .nuxt directory exists
       if (!existsSync(nuxtDir)) {
         mkdirSync(nuxtDir, { recursive: true })
@@ -94,6 +94,18 @@ export default defineNuxtConfig({
     public: {
       apiUrl: '',
       apiBase: process.env.NUXT_PUBLIC_API_BASE || '/api',
+      // Firebase web config (public values, supplied at runtime in deployment).
+      // Empty defaults keep local/offline builds working; the settings UI
+      // reports push as unavailable until these are set.
+      fcmEnabled: process.env.NUXT_PUBLIC_FCM_ENABLED || '',
+      fcmApiKey: process.env.NUXT_PUBLIC_FCM_API_KEY || '',
+      fcmAppId: process.env.NUXT_PUBLIC_FCM_APP_ID || '',
+      fcmProjectId: process.env.NUXT_PUBLIC_FCM_PROJECT_ID || 'apps-c1341',
+      fcmStorageBucket: process.env.NUXT_PUBLIC_FCM_STORAGE_BUCKET || '',
+      fcmAuthDomain: process.env.NUXT_PUBLIC_FCM_AUTH_DOMAIN || '',
+      fcmMessagingSenderId: process.env.NUXT_PUBLIC_FCM_MESSAGING_SENDER_ID || '',
+      fcmMeasurementId: process.env.NUXT_PUBLIC_FCM_MEASUREMENT_ID || '',
+      fcmVapidKey: process.env.NUXT_PUBLIC_FCM_VAPID_KEY || '',
     },
   },
 
@@ -172,7 +184,7 @@ export default defineNuxtConfig({
       },
     },
   },
-  
+
   // Disable vue-tsc checking
   experimental: {
     typedPages: false,

@@ -1,3 +1,10 @@
+# [1.9.0](https://github.com/martynvdijke/listsync/compare/v1.8.3...v1.9.0) (2026-12-07)
+
+
+### Features
+
+* **notifications:** add Firebase web push ([2b8c9dd](https://github.com/martynvdijke/listsync/commit/2b8c9dd5a08d401c031282859fc825bd0429ae8d))
+
 ## [1.8.3](https://github.com/martynvdijke/listsync/compare/v1.8.2...v1.8.3) (2026-12-06)
 
 

@@ -138,7 +138,7 @@ description = "Foreign Function Interface for Python calling C code."
 optional = false
 python-versions = ">=3.10"
 groups = ["main"]
-markers = "os_name == \"nt\" and implementation_name != \"pypy\" or platform_python_implementation != \"PyPy\""
+markers = "platform_python_implementation != \"PyPy\" or os_name == \"nt\" and implementation_name != \"pypy\""
 files = [
     {file = "cffi-2.1.1-cp310-cp310-macosx_10_15_x86_64.whl", hash = "sha256:baed1e86cc735622097354b9d1281406caf42ff42a886d29faa8e8d1630333be"},
     {file = "cffi-2.1.1-cp310-cp310-macosx_11_0_arm64.whl", hash = "sha256:ca82be1a1d406ecfe1d25dc16cb33488e5a16bf4438c9fb590484ea29d92478b"},
@@ -579,14 +579,14 @@ testing = ["hatch", "pre-commit", "pytest", "tox"]
 
 [[package]]
 name = "fastapi"
-version = "0.165.2"
+version = "0.166.0"
 description = "FastAPI framework, high performance, easy to learn, fast to code, ready for production"
 optional = false
 python-versions = ">=3.11"
 groups = ["api"]
 files = [
-    {file = "fastapi-0.165.2-py3-none-any.whl", hash = "sha256:152bb705f68001b485d84082cd542b33629515ec6c17038e4bc868581de8a8c1"},
-    {file = "fastapi-0.165.2.tar.gz", hash = "sha256:ffafd88c235d7b710f37f4192ad1cb66ec893ca58dc4af7df7d40914ea703f16"},
+    {file = "fastapi-0.166.0-py3-none-any.whl", hash = "sha256:1fe7c83e328de6931066ac4c46eb442a5591ea4aa7232373d61cc61e606b0011"},
+    {file = "fastapi-0.166.0.tar.gz", hash = "sha256:187beb3fa5a749e0644fe90fd4b4cd9f0569e67dc04901b04da9a941a19c2db7"},
 ]
 
 [package.dependencies]
@@ -618,14 +618,14 @@ files = [
 
 [[package]]
 name = "filelock"
-version = "4.3.2"
+version = "4.4.2"
 description = "A platform independent file lock."
 optional = false
 python-versions = ">=3.11"
 groups = ["main"]
 files = [
-    {file = "filelock-4.3.2-py3-none-any.whl", hash = "sha256:02a8801bc6b2a80921bf3d7895c63084d53bae2a3c86783adce5ae2b89a1825b"},
-    {file = "filelock-4.3.2.tar.gz", hash = "sha256:4f0a21c70447782453c06bb20a9863ee385ead1abaef22049af79289496851b3"},
+    {file = "filelock-4.4.2-py3-none-any.whl", hash = "sha256:6387bd4d45630542a034e393a66e014c9b65a31c5f384b8bdbe383084d9ff55d"},
+    {file = "filelock-4.4.2.tar.gz", hash = "sha256:e7b6e583ddc6ed5c6989122d4d01ce7b3f7a7fbcf1399397cb6a35b0bec849ce"},
 ]
 
 [[package]]
@@ -1141,14 +1141,14 @@ files = [
 
 [[package]]
 name = "idna"
-version = "3.20"
+version = "3.21"
 description = "Internationalized Domain Names in Applications (IDNA)"
 optional = false
-python-versions = ">=3.9"
+python-versions = ">=3.10"
 groups = ["main", "api"]
 files = [
-    {file = "idna-3.20-py3-none-any.whl", hash = "sha256:ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c"},
-    {file = "idna-3.20.tar.gz", hash = "sha256:a7db850025b95ded1eae8a46181a1a6c56c92c96f0e2b005d9ff8dc0210cab44"},
+    {file = "idna-3.21-py3-none-any.whl", hash = "sha256:387ab0bbea1ee7a196ea5b24eb007bad0242cc3127fe96713939942bc9e720d7"},
+    {file = "idna-3.21.tar.gz", hash = "sha256:13c8b14853c5c336eaab526f3390817e9c8fcd8fa175abdd1a7480a5c94f99cb"},
 ]
 
 [package.extras]
@@ -2030,14 +2030,14 @@ files = [
 
 [[package]]
 name = "pynose"
-version = "1.5.5"
+version = "1.5.6"
 description = "pynose fixes nose to extend unittest and make testing easier"
 optional = false
 python-versions = ">=3.7"
 groups = ["main"]
 files = [
-    {file = "pynose-1.5.5-py3-none-any.whl", hash = "sha256:673751d53fcfc79b1e48c14f36c7a24779ad43676eeb85736934de6a2b3d8ec8"},
-    {file = "pynose-1.5.5.tar.gz", hash = "sha256:81da4e26473f98dd37497248eef4352d3221d1d56edf874a00c6bdda6daf7f49"},
+    {file = "pynose-1.5.6-py3-none-any.whl", hash = "sha256:06cd733fd09c57ea7391a191b05f87b4b019ce37559dae125c783294988101c8"},
+    {file = "pynose-1.5.6.tar.gz", hash = "sha256:7b017c59d6dd6236b58ba051e015d29e44d1321cf41e6132cfcbad42209c586a"},
 ]
 
 [[package]]
@@ -2467,14 +2467,14 @@ websocket-client = ">=1.8.0,<2.0"
 
 [[package]]
 name = "seleniumbase"
-version = "4.59.2"
+version = "4.60.1"
 description = "SeleniumBase is a framework for web crawling, scraping, and testing. Supports pytest. CDP Mode adds stealth. Includes many tools."
 optional = false
 python-versions = ">=3.10"
 groups = ["main"]
 files = [
-    {file = "seleniumbase-4.59.2-py3-none-any.whl", hash = "sha256:9c183ab635a7601bd347363d410d812c7f982ea51aace44d9e3dc7e3723ba549"},
-    {file = "seleniumbase-4.59.2.tar.gz", hash = "sha256:d42e278dd6edf625c3ee59a957d8dec7b6615bf69531df8e4c144dcce583df21"},
+    {file = "seleniumbase-4.60.1-py3-none-any.whl", hash = "sha256:4bfd2607d1e4e78e392a24648f02e37c47fea2fc886c7194d8ea7de05d4cd4e0"},
+    {file = "seleniumbase-4.60.1.tar.gz", hash = "sha256:0a2b0cc7f0c6e1b1dc963947aad72ac2de20fa6d32623b843fe353136e64f890"},
 ]
 
 [package.dependencies]
@@ -2488,9 +2488,9 @@ cssselect = {version = ">=1.6.0,<2", markers = "python_version >= \"3.11\""}
 exceptiongroup = ">=1.3.2"
 execnet = "2.1.2"
 fasteners = ">=0.20"
-filelock = {version = ">=4.3.2", markers = "python_version >= \"3.11\""}
+filelock = {version = ">=4.3.3", markers = "python_version >= \"3.11\""}
 h11 = "0.16.0"
-idna = ">=3.20"
+idna = ">=3.21"
 iniconfig = ">=2.3.1,<2.4.0"
 Jinja2 = ">=3.1.6"
 markdown-it-py = "4.3.0"
@@ -2508,7 +2508,7 @@ pluggy = {version = ">=1.6.0,<1.8", markers = "python_version >= \"3.11\""}
 psutil = ">=7.2.2"
 PyAutoGUI = {version = ">=0.9.54", markers = "platform_system == \"Linux\""}
 pygments = ">=2.20.1"
-pynose = ">=1.5.5"
+pynose = ">=1.5.6"
 pyreadline3 = {version = ">=3.5.4", markers = "platform_system == \"Windows\""}
 pytest = {version = "9.1.1", markers = "python_version >= \"3.11\""}
 pytest-html = "4.0.2"
@@ -2526,7 +2526,7 @@ setuptools = ">=84.2.1"
 six = ">=1.17.0"
 sniffio = "1.3.1"
 sortedcontainers = "2.4.0"
-soupsieve = {version = ">=4.1.3,<4.2.0", markers = "python_version >= \"3.11.5\""}
+soupsieve = {version = ">=4.1.4,<4.2.0", markers = "python_version >= \"3.11.5\""}
 tabcompleter = ">=1.4.1"
 trio = ">=0.35.0,<1"
 trio-websocket = ">=0.12.2,<0.13.0"
@@ -2539,17 +2539,17 @@ wsproto = ">=1.3.2,<1.4.0"
 
 [package.extras]
 allure = ["allure-behave (>=2.16.0)", "allure-pytest (>=2.16.0)", "allure-python-commons (>=2.16.0)"]
-coverage = ["coverage (>=7.16.2) ; python_version == \"3.10\"", "coverage (>=7.17.5) ; python_version >= \"3.11\"", "pytest-cov (>=7.1.0)"]
+coverage = ["coverage (>=7.16.2) ; python_version == \"3.10\"", "coverage (>=7.18.0) ; python_version >= \"3.11\"", "pytest-cov (>=7.1.0)"]
 flake8 = ["flake8 (==7.4.1) ; python_version == \"3.10\"", "flake8 (==7.5.0) ; python_version >= \"3.11\"", "mccabe (==0.7.0)", "pycodestyle (==2.15.0)", "pyflakes (==4.0.3) ; python_version == \"3.10\"", "pyflakes (==4.1.0) ; python_version >= \"3.11\""]
 mcp = ["mcp[cli] (>=2.3.0,<3.0.0)"]
 mss = ["mss (==10.2.0)"]
-pdfminer = ["cffi (>=2.1.1,<2.2.0)", "cryptography (>=50.0.2,<50.1.0)", "pdfminer.six (==20260107)", "pycparser (==3.11) ; python_version == \"3.10\"", "pycparser (>=3.12,<4.0) ; python_version >= \"3.11\""]
+pdfminer = ["cffi (>=2.1.1,<2.2.0)", "cryptography (>=51.0.1,<51.1.0)", "pdfminer.six (==20260107)", "pycparser (==3.11) ; python_version == \"3.10\"", "pycparser (>=3.12,<4.0) ; python_version >= \"3.11\""]
 pillow = ["Pillow (>=12.3.0) ; python_version == \"3.10\"", "Pillow (>=13.0.0) ; python_version >= \"3.11\""]
 pip-system-certs = ["pip-system-certs (>=4.0) ; platform_system == \"Windows\""]
-playwright = ["greenlet (>=3.5.6)", "playwright (>=1.65.2)"]
+playwright = ["greenlet (>=3.5.6)", "playwright (>=1.65.3)"]
 proxy = ["proxy.py (==2.4.3)"]
 pyautogui = ["PyAutoGUI (>=0.9.54) ; platform_system != \"Linux\""]
-uv = ["uv (>=0.13.10)"]
+uv = ["uv (>=0.13.13)"]
 
 [[package]]
 name = "setuptools"
@@ -2610,14 +2610,14 @@ files = [
 
 [[package]]
 name = "soupsieve"
-version = "4.1.3"
+version = "4.1.4"
 description = "A modern CSS selector implementation for Beautiful Soup."
 optional = false
 python-versions = ">=3.11.5"
 groups = ["main"]
 files = [
-    {file = "soupsieve-4.1.3-py3-none-any.whl", hash = "sha256:7a390d1a57d1ab7bb228531e9b8a750a5ebf87db774e0ef6faeeac057d22a5bf"},
-    {file = "soupsieve-4.1.3.tar.gz", hash = "sha256:13f70186c8f40bf8d0ff7bbab09a18fb149600b465269207b5e5b588f55fda08"},
+    {file = "soupsieve-4.1.4-py3-none-any.whl", hash = "sha256:03bbb16915c1e13a4746fdc84a97e5999888aae3208516604d7bfc786aba0aef"},
+    {file = "soupsieve-4.1.4.tar.gz", hash = "sha256:9f12cb9fabef3bbde8eea07539412512960fe2320d67834b3c5be71d9aea522f"},
 ]
 
 [[package]]
@@ -2768,14 +2768,14 @@ zstd = ["backports-zstd (>=1.0.0) ; python_version < \"3.14\""]
 
 [[package]]
 name = "uvicorn"
-version = "0.55.0"
+version = "0.56.0"
 description = "The lightning-fast ASGI server."
 optional = false
 python-versions = ">=3.11"
 groups = ["api"]
 files = [
-    {file = "uvicorn-0.55.0-py3-none-any.whl", hash = "sha256:bee604c5af6e15fb0584913c632b222c09db1048c26fc05053203207c4b9e37d"},
-    {file = "uvicorn-0.55.0.tar.gz", hash = "sha256:b65ae5f0f30cdcbc26a104b93d7d19723aa5f46fec3915a6c247d5795449331c"},
+    {file = "uvicorn-0.56.0-py3-none-any.whl", hash = "sha256:978b4f27e7959078085df9213cc290aa1e3eb03de47dbee9dc3522dbd861827d"},
+    {file = "uvicorn-0.56.0.tar.gz", hash = "sha256:060a22a20146effda0dc29a84b500504a5645f357b796f2e53c075b39c3ca440"},
 ]
 
 [package.dependencies]
@@ -2798,7 +2798,7 @@ description = "Fast implementation of asyncio event loop on top of libuv"
 optional = false
 python-versions = ">=3.8.1"
 groups = ["api"]
-markers = "platform_python_implementation != \"PyPy\" and sys_platform != \"win32\" and sys_platform != \"cygwin\""
+markers = "sys_platform != \"win32\" and sys_platform != \"cygwin\" and platform_python_implementation != \"PyPy\""
 files = [
     {file = "uvloop-0.22.1-cp310-cp310-macosx_10_9_universal2.whl", hash = "sha256:ef6f0d4cc8a9fa1f6a910230cd53545d9a14479311e87e3cb225495952eb672c"},
     {file = "uvloop-0.22.1-cp310-cp310-macosx_10_9_x86_64.whl", hash = "sha256:7cd375a12b71d33d46af85a3343b35d98e8116134ba404bd657b3b1d15988792"},

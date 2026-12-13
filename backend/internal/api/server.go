@@ -25,6 +25,13 @@ type Store interface {
 	ListItems(ctx context.Context, listType, listID string) ([]store.Item, error)
 	LatestSync(ctx context.Context) (*store.SyncSummary, error)
 	SetupStatus(ctx context.Context) (store.SetupStatus, error)
+	SyncSessions(ctx context.Context, q store.SyncSessionsQuery) (store.SyncSessionsPage, error)
+	SyncSessionByID(ctx context.Context, sessionID string) (store.SyncSession, error)
+	SyncHistoryStats(ctx context.Context) (store.SyncHistoryStats, error)
+	SyncStats(ctx context.Context) (store.SyncStats, error)
+	DataQuality(ctx context.Context) (store.DataQuality, error)
+	StatusBreakdown(ctx context.Context) (store.StatusBreakdown, error)
+	Items(ctx context.Context, q store.ItemsQuery) (store.ItemsPage, error)
 }
 
 // Options configures the HTTP API.
@@ -73,6 +80,13 @@ func New(st Store, opts Options) (http.Handler, error) {
 	mux.HandleFunc("GET /api/lists", server.handleLists)
 	mux.HandleFunc("GET /api/lists/debug", server.handleListsDebug)
 	mux.HandleFunc("GET /api/lists/", server.handleListSubresource)
+	mux.HandleFunc("GET /api/sync-history", server.handleSyncHistory)
+	mux.HandleFunc("GET /api/sync-history/stats", server.handleSyncHistoryStats)
+	mux.HandleFunc("GET /api/sync-history/{session_id}", server.handleSyncHistorySession)
+	mux.HandleFunc("GET /api/stats/sync", server.handleSyncStats)
+	mux.HandleFunc("GET /api/stats/data-quality", server.handleDataQuality)
+	mux.HandleFunc("GET /api/stats/status-breakdown", server.handleStatusBreakdown)
+	mux.HandleFunc("GET /api/items", server.handleItems)
 	mux.HandleFunc("/api/lists/", server.handleLegacy)
 	mux.HandleFunc("/api/", server.handleLegacy)
 	mux.HandleFunc("/", server.handleRoot)

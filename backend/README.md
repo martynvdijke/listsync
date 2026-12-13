@@ -19,6 +19,13 @@ big-bang rewrite.
 | `GET /api/lists` | Lists with display names and Seerr user names |
 | `GET /api/lists/debug` | Raw list debug view |
 | `GET /api/lists/{type}/{id}/items` | Items for one list, including poster URLs |
+| `GET /api/items` | All synced items with filters and pagination |
+| `GET /api/sync-history` | Sync sessions with items, errors, and result buckets |
+| `GET /api/sync-history/stats` | Aggregate sync-history statistics |
+| `GET /api/sync-history/{session_id}` | One sync session, 404 when unknown |
+| `GET /api/stats/sync` | Status breakdown and success rate |
+| `GET /api/stats/data-quality` | Duplicate and unique-item quality metrics |
+| `GET /api/stats/status-breakdown` | Successful / failed / other status groups |
 | everything else under `/api/**` | Optional proxy to the Python API |
 
 The list-items route accepts full list URLs encoded as one path segment, the
@@ -100,9 +107,10 @@ remaining API surface is ported.
 
 ## Migration plan
 
-1. **Read-only API slice** (this change): lists, list items, health, setup state.
-2. **Sync history and analytics reads**: port the reporting queries and add
-   parity tests against the Python response shapes.
+1. **Read-only API slice** (done): lists, list items, health, setup state.
+2. **Sync history and analytics reads** (this change): sync sessions, session
+   detail, history stats, sync stats, data quality, status breakdown, and the
+   paginated items view, with tests covering the query shaping.
 3. **Writes and sync control**: list add/delete/user assignment, interval,
    settings, and sync trigger/cancel.
 4. **Providers**: port HTTP/JSON providers first. Keep IMDb on Python/Selenium

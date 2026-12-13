@@ -26,6 +26,25 @@ type fakeStore struct {
 	setupErr   error
 	lastType   string
 	lastListID string
+
+	sessions        store.SyncSessionsPage
+	session         store.SyncSession
+	historyStats    store.SyncHistoryStats
+	syncStats       store.SyncStats
+	quality         store.DataQuality
+	breakdown       store.StatusBreakdown
+	itemsPage       store.ItemsPage
+	sessionsErr     error
+	sessionErr      error
+	historyStatsErr error
+	syncStatsErr    error
+	qualityErr      error
+	breakdownErr    error
+	itemsPageErr    error
+
+	lastSessionsQuery store.SyncSessionsQuery
+	lastSessionID     string
+	lastItemsQuery    store.ItemsQuery
 }
 
 func (f *fakeStore) Ping(context.Context) error { return f.pingErr }
@@ -45,6 +64,37 @@ func (f *fakeStore) LatestSync(context.Context) (*store.SyncSummary, error) {
 
 func (f *fakeStore) SetupStatus(context.Context) (store.SetupStatus, error) {
 	return f.setup, f.setupErr
+}
+
+func (f *fakeStore) SyncSessions(_ context.Context, q store.SyncSessionsQuery) (store.SyncSessionsPage, error) {
+	f.lastSessionsQuery = q
+	return f.sessions, f.sessionsErr
+}
+
+func (f *fakeStore) SyncSessionByID(_ context.Context, sessionID string) (store.SyncSession, error) {
+	f.lastSessionID = sessionID
+	return f.session, f.sessionErr
+}
+
+func (f *fakeStore) SyncHistoryStats(context.Context) (store.SyncHistoryStats, error) {
+	return f.historyStats, f.historyStatsErr
+}
+
+func (f *fakeStore) SyncStats(context.Context) (store.SyncStats, error) {
+	return f.syncStats, f.syncStatsErr
+}
+
+func (f *fakeStore) DataQuality(context.Context) (store.DataQuality, error) {
+	return f.quality, f.qualityErr
+}
+
+func (f *fakeStore) StatusBreakdown(context.Context) (store.StatusBreakdown, error) {
+	return f.breakdown, f.breakdownErr
+}
+
+func (f *fakeStore) Items(_ context.Context, q store.ItemsQuery) (store.ItemsPage, error) {
+	f.lastItemsQuery = q
+	return f.itemsPage, f.itemsPageErr
 }
 
 func newHandler(t *testing.T, st api.Store, opts api.Options) http.Handler {
@@ -203,6 +253,112 @@ func TestCORSAllowedOrigin(t *testing.T) {
 
 	if got := recorder.Header().Get("Access-Control-Allow-Origin"); got != "https://listsync.vandijke.xyz" {
 		t.Fatalf("Access-Control-Allow-Origin = %q", got)
+	}
+}
+
+func TestSyncHistoryQueryParams(t *testing.T) {
+	fake := &fakeStore{}
+	handler := newHandler(t, fake, api.Options{})
+
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet,
+		"/api/sync-history?limit=10&offset=5&type=full&start_date=2026-01-01&end_date=2026-02-01", nil))
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	want := store.SyncSessionsQuery{
+		Limit:     10,
+		Offset:    5,
+		SyncType:  "full",
+		StartDate: "2026-01-01",
+		EndDate:   "2026-02-01",
+	}
+	if fake.lastSessionsQuery != want {
+		t.Fatalf("query = %#v, want %#v", fake.lastSessionsQuery, want)
+	}
+}
+
+func TestSyncHistoryRejectsUnknownTypeAndBadLimit(t *testing.T) {
+	fake := &fakeStore{}
+	handler := newHandler(t, fake, api.Options{})
+
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/sync-history?type=bogus", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d", recorder.Code)
+	}
+	if fake.lastSessionsQuery.SyncType != "" {
+		t.Fatalf("sync type = %q, want empty", fake.lastSessionsQuery.SyncType)
+	}
+
+	bad := httptest.NewRecorder()
+	handler.ServeHTTP(bad, httptest.NewRequest(http.MethodGet, "/api/sync-history?limit=0", nil))
+	if bad.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, body = %s", bad.Code, bad.Body.String())
+	}
+	if body := decode(t, bad); body["detail"] != "limit must be between 1 and 100" {
+		t.Fatalf("body = %#v", body)
+	}
+}
+
+func TestSyncHistorySessionNotFound(t *testing.T) {
+	fake := &fakeStore{sessionErr: store.ErrNotFound}
+	handler := newHandler(t, fake, api.Options{})
+
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/sync-history/session-42", nil))
+
+	if recorder.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	if body := decode(t, recorder); body["detail"] != "Sync session not found" {
+		t.Fatalf("body = %#v", body)
+	}
+	if fake.lastSessionID != "session-42" {
+		t.Fatalf("session id = %q", fake.lastSessionID)
+	}
+}
+
+func TestStatsRoutesServeJSON(t *testing.T) {
+	handler := newHandler(t, &fakeStore{}, api.Options{})
+
+	for _, path := range []string{"/api/stats/sync", "/api/stats/data-quality", "/api/stats/status-breakdown"} {
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("%s status = %d, body = %s", path, recorder.Code, recorder.Body.String())
+		}
+		if ct := recorder.Header().Get("Content-Type"); ct != "application/json" {
+			t.Fatalf("%s content type = %q", path, ct)
+		}
+		decode(t, recorder)
+	}
+}
+
+func TestItemsQueryParams(t *testing.T) {
+	fake := &fakeStore{}
+	handler := newHandler(t, fake, api.Options{})
+
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet,
+		"/api/items?page=2&limit=10&search=arrival&media_type=movie&status=requested", nil))
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	want := store.ItemsQuery{Page: 2, Limit: 10, Search: "arrival", MediaType: "movie", Status: "requested"}
+	if fake.lastItemsQuery != want {
+		t.Fatalf("query = %#v, want %#v", fake.lastItemsQuery, want)
+	}
+
+	bad := httptest.NewRecorder()
+	handler.ServeHTTP(bad, httptest.NewRequest(http.MethodGet, "/api/items?limit=0", nil))
+	if bad.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, body = %s", bad.Code, bad.Body.String())
+	}
+	if body := decode(t, bad); body["detail"] != "limit must be between 1 and 200" {
+		t.Fatalf("body = %#v", body)
 	}
 }
 

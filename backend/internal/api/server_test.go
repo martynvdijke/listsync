@@ -62,6 +62,59 @@ type fakeStore struct {
 	deleteListErr    error
 	lastDeleteType   string
 	lastDeleteListID string
+
+	// Browser push (FCM) registrations.
+	fcmCounts         store.FCMTokenCounts
+	fcmCountsErr      error
+	lastFCMCountEmail string
+	registerFCMErr    error
+	lastFCMRegister   store.FCMTokenRegistration
+	unregisterRemoved int
+	unregisterErr     error
+	lastUnregToken    string
+	lastUnregEmail    string
+
+	// Image cache administration.
+	imageCacheStats  store.ImageCacheStats
+	imageCacheErr    error
+	cleanupDeleted   int
+	cleanupErr       error
+	lastCleanupHours int
+	cachedImages     []store.CachedImage
+	cachedImagesErr  error
+	lastImageLimit   int
+
+	// Seerr writes.
+	savedSeerrUsers   []store.SeerrUser
+	saveSeerrUsersErr error
+
+	// Sync interval.
+	syncInterval    float64
+	syncIntervalErr error
+	setIntervalErr  error
+	setInterval     float64
+	setIntervalOK   bool
+
+	// Settings writes and setup wizard.
+	savedSettings  []store.SaveSettingParams
+	saveSettingErr error
+	markSetupCalls int
+	markSetupErr   error
+
+	// Sync control recording stubs.
+	startSyncID     int64
+	startSyncParams store.StartSyncParams
+	startSyncErr    error
+	heartbeatErr    error
+	cancelErr       error
+	clearStaleCount int
+	clearStaleErr   error
+	endSyncErr      error
+	updateListsErr  error
+	addSyncItemID   int64
+	addSyncItemErr  error
+	currentSync     *store.CurrentSync
+	currentSyncErr  error
 }
 
 func (f *fakeStore) Ping(context.Context) error { return f.pingErr }
@@ -118,6 +171,58 @@ func (f *fakeStore) SeerrUsers(context.Context) ([]store.SeerrUser, error) {
 	return f.seerrUsers, f.seerrUsersErr
 }
 
+func (f *fakeStore) SaveSeerrUsers(_ context.Context, users []store.SeerrUser) error {
+	f.savedSeerrUsers = users
+	return f.saveSeerrUsersErr
+}
+
+func (f *fakeStore) SyncInterval(context.Context) (float64, error) {
+	return f.syncInterval, f.syncIntervalErr
+}
+
+func (f *fakeStore) SetSyncInterval(_ context.Context, hours float64) error {
+	f.setInterval = hours
+	f.setIntervalOK = true
+	return f.setIntervalErr
+}
+
+func (f *fakeStore) SaveSetting(_ context.Context, p store.SaveSettingParams) error {
+	f.savedSettings = append(f.savedSettings, p)
+	return f.saveSettingErr
+}
+
+func (f *fakeStore) MarkSetupComplete(context.Context) error {
+	f.markSetupCalls++
+	return f.markSetupErr
+}
+
+func (f *fakeStore) StartSync(_ context.Context, p store.StartSyncParams) (int64, error) {
+	f.startSyncParams = p
+	return f.startSyncID, f.startSyncErr
+}
+
+func (f *fakeStore) HeartbeatSync(context.Context, string) error { return f.heartbeatErr }
+
+func (f *fakeStore) CancelSync(context.Context, string) error { return f.cancelErr }
+
+func (f *fakeStore) ClearStaleSyncs(context.Context, int) (int, error) {
+	return f.clearStaleCount, f.clearStaleErr
+}
+
+func (f *fakeStore) EndSync(context.Context, string, *string) error { return f.endSyncErr }
+
+func (f *fakeStore) UpdateSyncLists(context.Context, string, string, string) error {
+	return f.updateListsErr
+}
+
+func (f *fakeStore) AddSyncItem(_ context.Context, _ store.AddSyncItemParams) (int64, error) {
+	return f.addSyncItemID, f.addSyncItemErr
+}
+
+func (f *fakeStore) CurrentSync(context.Context, bool) (*store.CurrentSync, error) {
+	return f.currentSync, f.currentSyncErr
+}
+
 func (f *fakeStore) SaveList(_ context.Context, p store.SaveListParams) error {
 	f.saveListParams = append(f.saveListParams, p)
 	return f.saveListErr
@@ -131,6 +236,35 @@ func (f *fakeStore) UpdateListUser(_ context.Context, listType, listID, userID s
 func (f *fakeStore) DeleteList(_ context.Context, listType, listID string) (bool, error) {
 	f.lastDeleteType, f.lastDeleteListID = listType, listID
 	return f.deleteListOK, f.deleteListErr
+}
+
+func (f *fakeStore) RegisterFCMToken(_ context.Context, registration store.FCMTokenRegistration) error {
+	f.lastFCMRegister = registration
+	return f.registerFCMErr
+}
+
+func (f *fakeStore) UnregisterFCMToken(_ context.Context, token, userEmail string) (int, error) {
+	f.lastUnregToken, f.lastUnregEmail = token, userEmail
+	return f.unregisterRemoved, f.unregisterErr
+}
+
+func (f *fakeStore) FCMTokenCounts(_ context.Context, userEmail string) (store.FCMTokenCounts, error) {
+	f.lastFCMCountEmail = userEmail
+	return f.fcmCounts, f.fcmCountsErr
+}
+
+func (f *fakeStore) ImageCacheStats(context.Context) (store.ImageCacheStats, error) {
+	return f.imageCacheStats, f.imageCacheErr
+}
+
+func (f *fakeStore) CleanupExpiredImages(_ context.Context, hours int) (int, error) {
+	f.lastCleanupHours = hours
+	return f.cleanupDeleted, f.cleanupErr
+}
+
+func (f *fakeStore) ImageCacheList(_ context.Context, limit int) ([]store.CachedImage, error) {
+	f.lastImageLimit = limit
+	return f.cachedImages, f.cachedImagesErr
 }
 
 func newHandler(t *testing.T, st api.Store, opts api.Options) http.Handler {

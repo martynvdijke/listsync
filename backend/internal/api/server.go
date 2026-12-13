@@ -10,10 +10,14 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/martynvdijke/listsync/backend/internal/secret"
+	"github.com/martynvdijke/listsync/backend/internal/settings"
 	"github.com/martynvdijke/listsync/backend/internal/store"
 )
 
@@ -36,6 +40,33 @@ type Store interface {
 	UpdateListUser(ctx context.Context, listType, listID, userID string) (bool, error)
 	DeleteList(ctx context.Context, listType, listID string) (bool, error)
 	SeerrUsers(ctx context.Context) ([]store.SeerrUser, error)
+	SaveSeerrUsers(ctx context.Context, users []store.SeerrUser) error
+	SyncInterval(ctx context.Context) (float64, error)
+	SetSyncInterval(ctx context.Context, hours float64) error
+
+	// Settings writes and setup wizard.
+	SaveSetting(ctx context.Context, p store.SaveSettingParams) error
+	MarkSetupComplete(ctx context.Context) error
+
+	// Sync control (implemented by later lanes; the API stubs for now).
+	StartSync(ctx context.Context, p store.StartSyncParams) (int64, error)
+	HeartbeatSync(ctx context.Context, sessionID string) error
+	CancelSync(ctx context.Context, sessionID string) error
+	ClearStaleSyncs(ctx context.Context, staleMinutes int) (int, error)
+	EndSync(ctx context.Context, sessionID string, status *string) error
+	UpdateSyncLists(ctx context.Context, sessionID, listType, listID string) error
+	AddSyncItem(ctx context.Context, p store.AddSyncItemParams) (int64, error)
+	CurrentSync(ctx context.Context, clearStale bool) (*store.CurrentSync, error)
+
+	// Browser push (FCM) registrations.
+	RegisterFCMToken(ctx context.Context, registration store.FCMTokenRegistration) error
+	UnregisterFCMToken(ctx context.Context, token, userEmail string) (int, error)
+	FCMTokenCounts(ctx context.Context, userEmail string) (store.FCMTokenCounts, error)
+
+	// Image cache administration.
+	ImageCacheStats(ctx context.Context) (store.ImageCacheStats, error)
+	CleanupExpiredImages(ctx context.Context, hours int) (int, error)
+	ImageCacheList(ctx context.Context, limit int) ([]store.CachedImage, error)
 }
 
 // Options configures the HTTP API.
@@ -44,6 +75,7 @@ type Options struct {
 	AllowedOrigins []string
 	LegacyAPIURL   string
 	Logger         *slog.Logger
+	Settings       *settings.Reader
 }
 
 // New builds the Go API handler.
@@ -58,6 +90,10 @@ func New(st Store, opts Options) (http.Handler, error) {
 		token:          strings.TrimSpace(opts.APIToken),
 		allowedOrigins: make(map[string]struct{}, len(opts.AllowedOrigins)),
 		logger:         logger,
+		settings:       opts.Settings,
+	}
+	if server.settings == nil {
+		server.settings = defaultSettingsReader(st)
 	}
 	for _, origin := range opts.AllowedOrigins {
 		server.allowedOrigins[strings.TrimRight(origin, "/")] = struct{}{}
@@ -94,6 +130,48 @@ func New(st Store, opts Options) (http.Handler, error) {
 	mux.HandleFunc("POST /api/lists", server.handleAddList)
 	mux.HandleFunc("PATCH /api/lists/", server.handleUpdateListUser)
 	mux.HandleFunc("DELETE /api/lists/", server.handleDeleteList)
+
+	// Browser push (FCM) registration and image-cache administration (phase 3).
+	mux.HandleFunc("GET /api/notifications/push/status", server.handlePushStatus)
+	mux.HandleFunc("POST /api/notifications/push/register", server.handlePushRegister)
+	mux.HandleFunc("POST /api/notifications/push/unregister", server.handlePushUnregister)
+	mux.HandleFunc("GET /api/images/cache/stats", server.handleImageCacheStats)
+	mux.HandleFunc("POST /api/images/cache/cleanup", server.handleImageCacheCleanupPost)
+	mux.HandleFunc("DELETE /api/images/cache/cleanup", server.handleImageCacheCleanupDelete)
+	mux.HandleFunc("GET /api/images/cache/list", server.handleImageCacheList)
+
+	// Settings read model (GET /api/settings/config).
+	mux.HandleFunc("GET /api/settings/config", server.handleSettingsConfig)
+
+	// Seerr users, sync, status and frontend config.
+	mux.HandleFunc("GET /api/overseerr/users", server.handleSeerrUsers)
+	mux.HandleFunc("POST /api/overseerr/users/sync", server.handleSeerrUsersSync)
+	mux.HandleFunc("GET /api/overseerr/status", server.handleSeerrStatus)
+	mux.HandleFunc("GET /api/overseerr/config", server.handleSeerrConfig)
+
+	// Single media request and sync interval management.
+	mux.HandleFunc("POST /api/media/request", server.handleMediaRequest)
+	mux.HandleFunc("GET /api/sync-interval", server.handleGetSyncInterval)
+	mux.HandleFunc("PUT /api/sync-interval", server.handleUpdateSyncInterval)
+	mux.HandleFunc("POST /api/sync-interval/sync-from-env", server.handleSyncIntervalFromEnv)
+
+	// Settings write and setup wizard.
+	mux.HandleFunc("POST /api/settings/config", server.handleSettingsConfigUpdate)
+	mux.HandleFunc("POST /api/setup/migrate-from-env", server.handleSetupMigrateFromEnv)
+	mux.HandleFunc("POST /api/setup/test/overseerr", server.handleSetupTestOverseerr)
+	mux.HandleFunc("POST /api/setup/test/trakt", server.handleSetupTestTrakt)
+	mux.HandleFunc("POST /api/setup/step1/essential", server.handleSetupStep1)
+	mux.HandleFunc("POST /api/setup/step2/configuration", server.handleSetupStep2)
+	mux.HandleFunc("POST /api/setup/step3/content-sources", server.handleSetupStep3)
+	mux.HandleFunc("POST /api/setup/complete", server.handleSetupComplete)
+
+	// Sync control (temporary stubs until sync_control.go lands).
+	mux.HandleFunc("POST /api/sync/trigger", server.handleSyncTrigger)
+	mux.HandleFunc("POST /api/sync/single", server.handleSyncSingle)
+	mux.HandleFunc("GET /api/sync/status", server.handleSyncStatus)
+	mux.HandleFunc("GET /api/sync/status/live", server.handleSyncStatusLive)
+	mux.HandleFunc("POST /api/sync/{job_id}/cancel", server.handleSyncCancel)
+
 	mux.HandleFunc("/api/lists/", server.handleLegacy)
 	mux.HandleFunc("/api/", server.handleLegacy)
 	mux.HandleFunc("/", server.handleRoot)
@@ -107,6 +185,37 @@ type server struct {
 	allowedOrigins map[string]struct{}
 	legacy         http.Handler
 	logger         *slog.Logger
+	settings       *settings.Reader
+}
+
+// defaultSettingsReader builds the reader over the store when Options does not
+// supply one. The store is used through the narrow settings.Store interface, so
+// a fake store in tests simply yields an empty DB cache (env + defaults).
+func defaultSettingsReader(st Store) *settings.Reader {
+	settingsStore, ok := st.(settings.Store)
+	if !ok {
+		return settings.NewReader(nil, nil, os.Getenv)
+	}
+
+	cipher := (*secret.Cipher)(nil)
+	keyFile := os.Getenv("LISTS_SYNC_ENCRYPTION_KEY_FILE")
+	if keyFile == "" {
+		// Same relative layout as Python's /usr/src/app/data/.encryption_key.
+		keyFile = filepath.Join(filepath.Dir(envOr("LISTS_SYNC_DB", "data/list_sync.db")), ".encryption_key")
+	}
+	if key, _, keyErr := secret.EnsureKey(keyFile); keyErr == nil {
+		if parsed, cipherErr := secret.NewCipher(key); cipherErr == nil {
+			cipher = parsed
+		}
+	}
+	return settings.NewReader(settingsStore, cipher, os.Getenv)
+}
+
+func envOr(key, fallback string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
+	}
+	return fallback
 }
 
 func (s *server) wrap(next http.Handler) http.Handler {

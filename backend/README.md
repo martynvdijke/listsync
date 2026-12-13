@@ -26,6 +26,38 @@ big-bang rewrite.
 | `GET /api/stats/sync` | Status breakdown and success rate |
 | `GET /api/stats/data-quality` | Duplicate and unique-item quality metrics |
 | `GET /api/stats/status-breakdown` | Successful / failed / other status groups |
+| `POST /api/lists` | Add a list, with Seerr user assignment |
+| `PATCH /api/lists/{type}/{id}/user` | Reassign which Seerr user a list requests as |
+| `DELETE /api/lists/{type}/{id}` | Delete a list |
+| `GET /api/settings/config` | Settings with secrets masked |
+| `POST /api/settings/config` | Save settings, encrypting secrets per key |
+| `GET /api/sync-interval` | Sync interval and where it came from |
+| `PUT /api/sync-interval` | Update the sync interval |
+| `POST /api/sync-interval/sync-from-env` | Seed the interval from `SYNC_INTERVAL` |
+| `POST /api/setup/migrate-from-env` | Copy `.env` settings into the database |
+| `POST /api/setup/test/overseerr` | Probe Seerr and cache its users |
+| `POST /api/setup/test/trakt` | Validate a Trakt client ID |
+| `POST /api/setup/step1/essential` | Setup step 1: Seerr connection |
+| `POST /api/setup/step2/configuration` | Setup step 2: sync and notification settings |
+| `POST /api/setup/step3/content-sources` | Setup step 3: content sources |
+| `POST /api/setup/complete` | Mark setup complete |
+| `GET /api/overseerr/users` | Cached Seerr users |
+| `POST /api/overseerr/users/sync` | Refresh cached Seerr users |
+| `GET /api/overseerr/status` | Seerr connection and version status |
+| `GET /api/overseerr/config` | Seerr URL and default user |
+| `POST /api/media/request` | Request a single title through Seerr |
+| `GET /api/notifications/push/status` | Web push configuration and token counts |
+| `POST /api/notifications/push/register` | Register a browser push token |
+| `POST /api/notifications/push/unregister` | Drop a browser push token |
+| `GET /api/images/cache/stats` | Poster cache size and breakdown |
+| `POST /api/images/cache/cleanup` | Remove cached images older than N hours |
+| `DELETE /api/images/cache/cleanup` | Remove cached images older than 24 hours |
+| `GET /api/images/cache/list` | List cached images |
+| `POST /api/sync/trigger` | Ask the running sync loop to sync now |
+| `POST /api/sync/single` | Same, for a single list |
+| `GET /api/sync/status` | Discovered ListSync worker processes |
+| `GET /api/sync/status/live` | Current sync session and its duration |
+| `POST /api/sync/{job_id}/cancel` | Cancel the running sync |
 | everything else under `/api/**` | Optional proxy to the Python API |
 
 The list-items route accepts full list URLs encoded as one path segment, the
@@ -77,6 +109,11 @@ and forward the rest to Python.
 | `LISTS_SYNC_API_TOKEN` | unset | Optional bearer token, same rule as Python |
 | `CORS_ALLOWED_ORIGINS` | unset | Comma-separated opt-in browser origins |
 | `LISTS_SYNC_LEGACY_API_URL` | unset | FastAPI base URL for unimplemented routes |
+| `LISTS_SYNC_DATA_DIR` | unset | Sync request and cancel files; defaults to the database's directory |
+| `LISTS_SYNC_ENCRYPTION_KEY_FILE` | unset | Fernet key file; defaults to `.encryption_key` beside the database |
+
+Settings secrets are encrypted with Fernet using that key, and the key file is
+created on first run if it is missing.
 
 `/api/system/health` stays public so container health checks keep working when
 a token is configured.
@@ -108,11 +145,11 @@ remaining API surface is ported.
 ## Migration plan
 
 1. **Read-only API slice** (done): lists, list items, health, setup state.
-2. **Sync history and analytics reads** (this change): sync sessions, session
+2. **Sync history and analytics reads** (done): sync sessions, session
    detail, history stats, sync stats, data quality, status breakdown, and the
    paginated items view, with tests covering the query shaping.
-3. **Writes and sync control**: list add/delete/user assignment, interval,
-   settings, and sync trigger/cancel.
+3. **Writes and sync control** (this change): list add/delete/user assignment,
+   interval, settings, and sync trigger/cancel.
 4. **Providers**: port HTTP/JSON providers first. Keep IMDb on Python/Selenium
    until a Go browser path survives IMDb's AWS WAF reliably.
 5. **Frontend cutover**: switch the Nuxt proxy to the Go service, leave the
@@ -123,8 +160,10 @@ remaining API surface is ported.
 ## Deliberate limitations
 
 - No schema creation or migrations. The Python service still owns the schema.
-- No write endpoints yet.
-- No sync worker yet.
+- Writes exist, but syncing is still delegated: this service writes the same
+  request files and sends the same signals the Python sync loop already
+  watches, so a Python core process must be running and the sync engine itself
+  has not moved.
 - No IMDb scraping in Go. That is the highest-risk part and stays in Python for
   now.
 - The legacy proxy is a migration tool, not a long-term architecture.

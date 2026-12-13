@@ -1,7 +1,9 @@
 # sync-reporting Specification
 
 ## Purpose
-TBD - created by archiving change db-backed-sync-reporting. Update Purpose after archive.
+
+Report sync outcomes from structured database rows, never by re-parsing historical logs.
+
 ## Requirements
 ### Requirement: Single source of truth for sync reporting
 
@@ -10,7 +12,7 @@ All sync reporting and analytics SHALL be derived from structured database table
 #### Scenario: Failures endpoint reads the database
 
 - **WHEN** `/api/failures` is requested
-- **THEN** the response is produced from structured sync result rows and the response is identical in shape to the current log-parsed response
+- **THEN** the response is produced from structured sync result rows
 
 #### Scenario: Successful and processed endpoints agree
 
@@ -20,7 +22,7 @@ All sync reporting and analytics SHALL be derived from structured database table
 #### Scenario: Log file is not a reporting dependency
 
 - **WHEN** the sync log file is truncated, rotated, or absent
-- **THEN** `/api/failures`, `/api/successful`, `/api/processed`, `/api/sync-history`, and `/api/analytics/*` still return correct results from the database
+- **THEN** `/api/failures`, `/api/successful`, `/api/processed`, `/api/requested`, `/api/sync-history` and `/api/stats/*` still return correct results from the database
 
 ### Requirement: Every reported outcome is persisted at sync time
 
@@ -38,12 +40,12 @@ The sync pipeline SHALL persist every fact required by the reporting surface bef
 
 ### Requirement: One log-line reader retained for the live tail only
 
-After this change the codebase SHALL contain at most one function that parses log text lines, and it SHALL be used only for the live log tail / SSE stream, not for historical reporting.
+The codebase SHALL contain at most one function that parses log text lines, and it SHALL be used only for the live log tail / streaming endpoints, not for historical reporting.
 
-#### Scenario: Duplicate parsers are removed
+#### Scenario: No historical log parsing
 
-- **WHEN** searching `api_server.py` and `list_sync/` for log-parsing entry points
-- **THEN** only the single live-tail reader remains; `parse_log_for_sync_info`, `parse_docker_logs_for_activity`, `parse_failures_from_logs`, `parse_historic_items_from_logs`, `get_duplicates_from_current_sync`, `categorize_log_entry`, `extract_media_info`, `parse_log_line`, `parse_recent_activity_from_structured_log`, and `SyncLogParser` are gone
+- **WHEN** searching the backend for log-parsing entry points
+- **THEN** no parser reconstructs per-item sync outcomes; only the live-tail reader remains
 
 #### Scenario: Live tail still streams
 
@@ -54,22 +56,12 @@ After this change the codebase SHALL contain at most one function that parses lo
 
 Analytics aggregations SHALL be computed over structured sync records rather than re-parsed log entries.
 
-#### Scenario: Analytics endpoint uses structured data
+#### Scenario: Analytics endpoints use structured data
 
-- **WHEN** `/api/analytics/overview` and `/api/analytics/*` are requested for a time range
-- **THEN** the aggregation queries structured records and returns the same metrics (media additions, source distribution, match rates) as before
+- **WHEN** `/api/stats/sync`, `/api/stats/data-quality`, `/api/stats/status-breakdown` or `/api/sync-history/stats` are requested
+- **THEN** the aggregation queries structured records and returns consistent metrics
 
 #### Scenario: Historic data is not lost in migration
 
-- **WHEN** the change is deployed over an existing installation whose history exists only in log files
-- **THEN** either existing structured rows already cover that history, or a one-time backfill imports it before the parsers are removed
-
-### Requirement: Removal is gated by regression evidence
-
-The log parsers SHALL NOT be removed until DB-backed outputs have been verified equivalent to the log-parsed outputs they replace.
-
-#### Scenario: Equivalence check before deletion
-
-- **WHEN** DB-backed reporting is implemented
-- **THEN** a comparison test runs both implementations over recorded representative inputs, asserts equivalent output, and only then are the parsers deleted
-
+- **WHEN** the service starts over an existing installation
+- **THEN** it reads the existing structured rows and does not require a log-file backfill

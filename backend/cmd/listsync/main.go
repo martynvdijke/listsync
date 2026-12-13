@@ -3,33 +3,41 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
 	"github.com/martynvdijke/listsync/backend/internal/api"
 	"github.com/martynvdijke/listsync/backend/internal/config"
 	"github.com/martynvdijke/listsync/backend/internal/listsimport"
+	"github.com/martynvdijke/listsync/backend/internal/logging"
 	"github.com/martynvdijke/listsync/backend/internal/settings"
 	"github.com/martynvdijke/listsync/backend/internal/store"
 	"github.com/martynvdijke/listsync/backend/internal/webui"
 )
 
 func main() {
-	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{
+	// Bootstrap stdout-only so a configuration failure can still be reported,
+	// then swap in the multi-writer once the data directory is known.
+	bootstrap := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{
 		Level: slog.LevelInfo,
 	}))
-	slog.SetDefault(logger)
+	slog.SetDefault(bootstrap)
 
 	cfg, err := config.Load()
 	if err != nil {
-		logger.Error("load configuration", "error", err)
+		bootstrap.Error("load configuration", "error", err)
 		os.Exit(1)
 	}
+
+	logger := newLogger(os.Stdout, cfg.DataDir)
+	slog.SetDefault(logger)
 
 	db, err := store.Open(cfg.DatabasePath, cfg.EnvFile)
 	if err != nil {
@@ -58,6 +66,7 @@ func main() {
 		AuthMode:       cfg.AuthMode,
 		TrustedProxies: cfg.TrustedProxies,
 		OIDC:           cfg.OIDC,
+		TMDB:           metadataClient(context.Background(), cfg, db, logger),
 	})
 	if err != nil {
 		logger.Error("configure API", "error", err)
@@ -122,6 +131,22 @@ func main() {
 		logger.Error("graceful shutdown failed", "error", shutdownErr)
 		os.Exit(1)
 	}
+}
+
+// newLogger builds the process logger: stdout in the unchanged human text
+// format plus <dataDir>/list_sync.log for the log-viewer endpoints. If the
+// file cannot be opened it logs a warning and falls back to stdout only, so a
+// read-only or missing data directory never blocks startup.
+func newLogger(stdout io.Writer, dataDir string) *slog.Logger {
+	stdoutHandler := slog.NewTextHandler(stdout, &slog.HandlerOptions{Level: slog.LevelInfo})
+	path := filepath.Join(dataDir, "list_sync.log")
+	file, err := logging.OpenFile(path, logging.DefaultMaxBytes, logging.DefaultMaxBackups)
+	if err != nil {
+		slog.New(stdoutHandler).Warn("cannot open log file; logging to stdout only",
+			"path", path, "error", err)
+		return slog.New(stdoutHandler)
+	}
+	return slog.New(logging.NewHandler(stdoutHandler, file))
 }
 
 // importSettingsLists ports the list half of Python's load_env_lists: on a

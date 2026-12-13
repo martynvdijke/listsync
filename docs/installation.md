@@ -31,9 +31,8 @@ This comprehensive installation guide covers all deployment methods for ListSync
 - **Git**: For cloning the repository
 
 #### For Manual Installation
-- **Python**: Version 3.12 or higher
-- **Node.js**: Version 18 or higher (for web interface)
-- **Chrome/Chromium**: For Selenium web scraping
+- **Go**: Version 1.27 or higher (builds the API, sync engine and embedded frontend)
+- **Node.js**: Version 22+ (only to build the frontend, or run its dev server)
 - **Git**: For cloning the repository
 
 ### Seerr Requirements
@@ -43,9 +42,8 @@ This comprehensive installation guide covers all deployment methods for ListSync
 - **Network Access**: ListSync must be able to reach Seerr
 
 ### Network Requirements
-- **Port 3222**: Web dashboard (configurable)
-- **Port 4222**: API backend (configurable)
-- **Outbound Access**: To IMDb, Trakt, Letterboxd, MDBList, Steven Lu
+- **Port 4222**: Dashboard, API and health check (configurable)
+- **Outbound Access**: To IMDb, Trakt, AniList, TMDB and Steven Lu
 
 ## 🚀 Quick Start (Docker)
 
@@ -58,7 +56,7 @@ flowchart LR
     Config --> Deploy[Deploy with Docker]
     Deploy --> Test[Test Installation]
     Test --> Success[✅ Ready!]
-    
+
     style Start fill:#4CAF50
     style Success fill:#4CAF50
     style Deploy fill:#2196F3
@@ -69,7 +67,7 @@ flowchart LR
 # 1. Clone and configure
 git clone https://github.com/KaHooli/list-sync.git
 cd list-sync
-cp envsample.txt .env
+cp .env.example .env
 
 # 2. Edit .env with your details
 nano .env
@@ -78,13 +76,13 @@ nano .env
 # Add: IMDB_LISTS=top
 
 # 3. Deploy
-docker-compose up -d
+docker compose up -d
 
 # 4. Test (wait ~30 seconds)
 curl http://localhost:4222/api/system/health
 
 # 5. Access dashboard
-open http://localhost:3222
+open http://localhost:4222
 ```
 
 ## 🐳 Docker Installation (Recommended)
@@ -94,48 +92,46 @@ open http://localhost:3222
 ```mermaid
 flowchart TD
     Start[Choose Deployment Method] --> UseCase{What's your goal?}
-    
+
     UseCase -->|Production use| Prod[Production Setup]
     UseCase -->|Development| Dev[Development Setup]
     UseCase -->|Just testing| Test[Quick Test]
     UseCase -->|Advanced features| Advanced[Advanced Setup]
-    
+
     Prod --> NeedDashboard{Need web dashboard?}
-    NeedDashboard -->|Yes| FullDocker[Full Stack<br/>docker-compose.yml<br/>✓ Dashboard :3222<br/>✓ API :4222<br/>✓ Core Sync]
-    NeedDashboard -->|No| CoreDocker[Core Only<br/>docker-compose.core.yml<br/>✓ API :4222<br/>✓ Core Sync]
-    
+    NeedDashboard -->|Yes| FullDocker[Full Stack<br/>docker-compose.yml<br/>✓ Dashboard + API :4222<br/>✓ Sync Engine]
+    NeedDashboard -->|No API only| ApiOnly[Read-only API<br/>LISTS_SYNC_ENGINE_ENABLED=false]
+
     Dev --> LocalOrDocker{Docker or native?}
     LocalOrDocker -->|Docker| DevDocker[Local Build<br/>docker-compose.local.yml<br/>Build from source]
-    LocalOrDocker -->|Native| ManualSetup[Manual Installation<br/>Python + Node.js<br/>Full control]
-    
-    Test --> QuickDocker[Core Deployment<br/>Fastest setup<br/>API access only]
-    
+    LocalOrDocker -->|Native| ManualSetup[Manual Installation<br/>Go + Node.js<br/>Full control]
+
+    Test --> QuickDocker[Local Build<br/>Fastest setup<br/>single container]
+
     Advanced --> MultiInstance[Multi-Instance<br/>Multiple configurations<br/>Load balancing]
-    
-    FullDocker --> DeployFull[docker-compose up -d]
-    CoreDocker --> DeployCore[docker-compose -f<br/>docker-compose.core.yml up -d]
-    DevDocker --> DeployDev[docker-compose -f<br/>docker-compose.local.yml up -d]
-    QuickDocker --> DeployCore
+
+    FullDocker --> DeployFull[docker compose up -d]
+    ApiOnly --> DeployFull
+    DevDocker --> DeployDev[docker compose -f<br/>docker-compose.local.yml up -d]
+    QuickDocker --> DeployDev
     ManualSetup --> ManualSteps[Follow manual<br/>installation steps]
     MultiInstance --> DeployMulti[Custom docker-compose<br/>Multiple services]
-    
+
     DeployFull --> Success[✅ Deployment complete]
-    DeployCore --> Success
     DeployDev --> Success
     DeployMulti --> Success
     ManualSteps --> Success
-    
+
     Success --> Access{Can access?}
     Access -->|Yes| TestIt[Test sync operation]
     Access -->|No| TroubleshootInstall[See Troubleshooting]
     TestIt --> Working{Works?}
     Working -->|Yes| Done[Ready to use!]
     Working -->|No| TroubleshootInstall
-    
+
     style Start fill:#4CAF50
     style Done fill:#4CAF50
     style FullDocker fill:#2196F3
-    style CoreDocker fill:#2196F3
     style TroubleshootInstall fill:#FF9800
 ```
 
@@ -150,14 +146,14 @@ git clone https://github.com/KaHooli/list-sync.git
 cd list-sync
 
 # 2. Configure environment
-cp envsample.txt .env
+cp .env.example .env
 nano .env  # Edit with your settings
 
 # 3. Deploy
-docker-compose up -d
+docker compose up -d
 
 # 4. Verify deployment
-docker-compose ps
+docker compose ps
 curl http://localhost:4222/api/system/health
 ```
 
@@ -174,18 +170,19 @@ AUTOMATED_MODE=true
 
 IMDB_LISTS=top,ls123456789
 TRAKT_SPECIAL_LISTS=trending:movies,popular:shows
-LETTERBOXD_LISTS=username/watchlist
+ANILIST_LISTS=username
 
 GOTIFY_URL=https://gotify.example.com
 GOTIFY_TOKEN=your_gotify_app_token
 ```
 
-#### Core Only (API + Sync)
-For headless deployments or when you don't need the web dashboard:
+#### API Only (No Sync Engine)
+For a read-only deployment, disable the engine; the API and dashboard still
+serve:
 
 ```bash
-# Deploy core services only
-docker-compose -f docker-compose.core.yml up -d
+# Same image, sync engine off
+LISTS_SYNC_ENGINE_ENABLED=false docker compose up -d
 
 # Access API directly
 curl http://localhost:4222/api/system/health
@@ -198,13 +195,13 @@ Build from source for development:
 
 ```bash
 # Build development image
-docker-compose -f docker-compose.local.yml build
+docker compose -f docker-compose.local.yml build
 
 # Start development environment
-docker-compose -f docker-compose.local.yml up -d
+docker compose -f docker-compose.local.yml up -d
 
 # View logs
-docker-compose -f docker-compose.local.yml logs -f
+docker compose -f docker-compose.local.yml logs -f
 ```
 
 ### Docker Configuration
@@ -227,8 +224,8 @@ AUTOMATED_MODE=true
 IMDB_LISTS=top,ls123456789
 TRAKT_LISTS=123456,789012
 TRAKT_SPECIAL_LISTS=trending:movies,popular:shows
-LETTERBOXD_LISTS=username/watchlist
-MDBLIST_LISTS=username/collection
+ANILIST_LISTS=username
+TMDB_LISTS=https://www.themoviedb.org/list/12345
 STEVENLU_LISTS=stevenlu
 
 # Notifications
@@ -247,18 +244,16 @@ volumes:
 ```
 
 #### Port Configuration
-Default ports:
-- **3222**: Web Dashboard (Nuxt 3 frontend)
-- **4222**: API Backend (FastAPI)
+Default port:
+- **4222**: dashboard, API and health check served by the Go service
 
-To change ports, modify the `docker-compose.yml`:
+To expose it on another host port, modify the `docker-compose.yml`:
 
 ```yaml
 services:
   listsync-full:
     ports:
-      - "8080:3222"  # Web dashboard on port 8080
-      - "8081:4222"  # API on port 8081
+      - "8080:4222"  # Single origin on host port 8080
 ```
 
 ## 💻 Manual Installation
@@ -270,30 +265,16 @@ services:
 # Update package list
 sudo apt update
 
-# Install Python and dependencies
-sudo apt install python3 python3-pip python3-venv git
-
-# Install Node.js (for web interface)
-curl -fsSL https://deb.nodesource.com/setup_18.x | sudo -E bash -
+# Install Go, Git and Node.js (Node is only needed to build the frontend)
+sudo apt install golang-go git
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
 sudo apt install nodejs
-
-# Install Chrome (for Selenium)
-wget -q -O - https://dl.google.com/linux/linux_signing_key.pub | sudo apt-key add -
-sudo sh -c 'echo "deb [arch=amd64] http://dl.google.com/linux/chrome/deb/ stable main" >> /etc/apt/sources.list.d/google-chrome.list'
-sudo apt update
-sudo apt install google-chrome-stable
-
-# Install Chrome dependencies
-sudo apt install libxss1 libappindicator1 libindicator7
 ```
 
 #### CentOS/RHEL/Fedora
 ```bash
-# Install Python and dependencies
-sudo dnf install python3 python3-pip git nodejs npm
-
-# Install Chrome
-sudo dnf install google-chrome-stable
+# Install Go, Git and Node.js
+sudo dnf install golang git nodejs npm
 ```
 
 #### macOS
@@ -302,8 +283,7 @@ sudo dnf install google-chrome-stable
 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
 
 # Install dependencies
-brew install python3 node git
-brew install --cask google-chrome
+brew install go node git
 ```
 
 #### Windows (WSL2)
@@ -312,86 +292,64 @@ brew install --cask google-chrome
 # Or use Docker Desktop for Windows
 ```
 
-### Backend Installation
+### Build and Run
 
-#### Python Environment Setup
+#### From Source
 ```bash
 # 1. Clone repository
 git clone https://github.com/KaHooli/list-sync.git
 cd list-sync
 
-# 2. Create Python virtual environment
-python3 -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
+# 2. Build the frontend static export (embeds into the Go binary)
+cd listsync-nuxt
+npm install
+npm run generate
+cp -r .output/public ../backend/internal/webui/dist/
+cd ..
 
-# 3. Install Python dependencies
-pip install -r requirements.txt
-
-# 4. Install additional API dependencies
-pip install -r api_requirements.txt
+# 3. Build the Go service
+cd backend
+go build -o ../listsync ./cmd/listsync
+cd ..
 ```
 
-#### Database Setup
-```bash
-# Database will be automatically initialized on first run
-python -m list_sync.database
-
-# Or run the main application to initialize
-python -m list_sync
-```
+#### Database
+The Go service creates and migrates the SQLite schema on first start. There is
+no separate database step.
 
 #### Configuration
 ```bash
 # Copy example environment file
-cp envsample.txt .env
+cp .env.example .env
 
 # Edit configuration
 nano .env
 # Add your Seerr URL, API key, and list configurations
 ```
 
-### Frontend Installation
-
-#### Node.js Setup
+#### Run
 ```bash
-# Navigate to frontend directory
-cd listsync-nuxt
-
-# Install Node.js dependencies
-npm install
-
-# Build frontend
-npm run build
-
-# Start development server (optional)
-npm run dev
-```
-
-#### Production Build
-```bash
-# Build for production
-npm run build
-
-# Start production server
-npm start
+# Serve the dashboard, API and sync engine on 4222
+./listsync
 ```
 
 ### Service Setup
 
 #### Using Systemd (Linux)
 
-**Backend Service** (`/etc/systemd/system/listsync-backend.service`):
+**ListSync service** (`/etc/systemd/system/listsync.service`):
 ```ini
 [Unit]
-Description=ListSync Backend Service
+Description=ListSync
 After=network.target
 
 [Service]
 Type=simple
 User=your-username
 WorkingDirectory=/path/to/list-sync
-Environment=PATH=/path/to/list-sync/venv/bin
-ExecStart=/path/to/list-sync/venv/bin/python -m list_sync
+ExecStart=/path/to/list-sync/listsync
+Environment=LISTS_SYNC_HOST=0.0.0.0
+Environment=LISTS_SYNC_PORT=4222
 Restart=always
 RestartSec=10
 
@@ -399,47 +357,15 @@ RestartSec=10
 WantedBy=multi-user.target
 ```
 
-**Frontend Service** (`/etc/systemd/system/listsync-frontend.service`):
-```ini
-[Unit]
-Description=ListSync Frontend Service
-After=network.target
-
-[Service]
-Type=simple
-User=your-username
-WorkingDirectory=/path/to/list-sync/listsync-nuxt
-ExecStart=/usr/bin/npm start
-Restart=always
-RestartSec=10
-Environment=NODE_ENV=production
-
-[Install]
-WantedBy=multi-user.target
-```
-
-**Enable and start services:**
+**Enable and start the service:**
 ```bash
-sudo systemctl enable listsync-backend listsync-frontend
-sudo systemctl start listsync-backend listsync-frontend
-sudo systemctl status listsync-backend listsync-frontend
+sudo systemctl enable listsync
+sudo systemctl start listsync
+sudo systemctl status listsync
 ```
 
-#### Using PM2 (Node.js Process Manager)
-```bash
-# Install PM2
-npm install -g pm2
-
-# Start backend
-pm2 start "python -m list_sync" --name listsync-backend --cwd /path/to/list-sync
-
-# Start frontend
-pm2 start npm --name listsync-frontend --cwd /path/to/list-sync/listsync-nuxt -- start
-
-# Save PM2 configuration
-pm2 save
-pm2 startup
-```
+There is one process to manage: it serves the frontend, the API and the sync
+engine.
 
 ## 🚀 Advanced Deployments
 
@@ -502,8 +428,9 @@ services:
     environment:
       - OVERSEERR_URL=https://eu-overseerr.example.com
       - OVERSEERR_API_KEY=${EU_API_KEY}
-      - LETTERBOXD_LISTS=${EU_LETTERBOXD_LISTS}
-      - MDBLIST_LISTS=${EU_MDBLIST}
+      - IMDB_LISTS=${EU_IMDB_LISTS}
+      - TRAKT_SPECIAL_LISTS=trending:movies
+      - ANILIST_LISTS=${EU_ANILIST_LISTS}
       - SYNC_INTERVAL=12
     volumes:
       - ./data-eu:/usr/src/app/data
@@ -549,7 +476,7 @@ server {
 
     # Frontend
     location / {
-        proxy_pass http://localhost:3222;
+        proxy_pass http://localhost:4222;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -580,16 +507,16 @@ server {
 ```apache
 <VirtualHost *:80>
     ServerName listsync.example.com
-    
+
     # Frontend
     ProxyPreserveHost On
-    ProxyPass / http://localhost:3222/
-    ProxyPassReverse / http://localhost:3222/
-    
+    ProxyPass / http://localhost:4222/
+    ProxyPassReverse / http://localhost:4222/
+
     # API
     ProxyPass /api/ http://localhost:4222/api/
     ProxyPassReverse /api/ http://localhost:4222/api/
-    
+
     # WebSocket support
     ProxyPass /ws/ ws://localhost:4222/ws/
     ProxyPassReverse /ws/ ws://localhost:4222/ws/
@@ -606,26 +533,26 @@ flowchart TD
     TestConnection --> ConnOK{Connection OK?}
     ConnOK -->|No| FixConnection[Fix Connection Issues<br/>- Check URL format<br/>- Verify API key<br/>- Test network access]
     ConnOK -->|Yes| AddFirstList[Add First List]
-    
+
     FixConnection --> TestConnection
-    
+
     AddFirstList --> ChooseList{Which list to add?}
     ChooseList -->|IMDb Top| AddIMDB[Add IMDb Top 250<br/>IMDB_LISTS=top]
     ChooseList -->|Trakt Trending| AddTrakt[Add Trakt Trending<br/>TRAKT_SPECIAL_LISTS=trending:movies]
     ChooseList -->|Custom| AddCustom[Add Custom List<br/>Follow provider format]
-    
+
     AddIMDB --> ConfigureSync[Configure Sync Settings<br/>- Set interval<br/>- Enable automation<br/>- Set notifications]
     AddTrakt --> ConfigureSync
     AddCustom --> ConfigureSync
-    
+
     ConfigureSync --> TestSync[Test First Sync<br/>- Trigger manual sync<br/>- Monitor progress<br/>- Check results]
     TestSync --> SyncOK{Sync Successful?}
     SyncOK -->|No| DebugSync[Debug Sync Issues<br/>- Check logs<br/>- Verify list access<br/>- Test Seerr]
     SyncOK -->|Yes| SetupComplete[✅ Setup Complete!<br/>Ready for production]
-    
+
     DebugSync --> FixIssues[Fix Issues<br/>- Update configuration<br/>- Fix list access<br/>- Resolve errors]
     FixIssues --> TestSync
-    
+
     style Start fill:#4CAF50
     style SetupComplete fill:#4CAF50
     style FixConnection fill:#FF9800
@@ -652,7 +579,7 @@ nano .env
 IMDB_LISTS=top
 
 # Or add via web dashboard
-# Open http://localhost:3222 and go to Lists page
+# Open http://localhost:4222 and go to Lists page
 ```
 
 #### 3. Configure Sync Settings
@@ -714,48 +641,48 @@ SMTP_TO=admin@example.com
 ```mermaid
 flowchart TD
     Start[Installation Complete] --> Step1[Check Container Status]
-    
+
     Step1 --> Docker{Using Docker?}
-    Docker -->|Yes| CheckPS[docker-compose ps<br/>All services Up?]
+    Docker -->|Yes| CheckPS[docker compose ps<br/>All services Up?]
     Docker -->|No| CheckProc[Check processes<br/>ps aux | grep listsync]
-    
+
     CheckPS --> AllUp{All up?}
-    AllUp -->|No| StartServices[docker-compose up -d]
+    AllUp -->|No| StartServices[docker compose up -d]
     AllUp -->|Yes| TestAPI[Test API Health]
     CheckProc --> TestAPI
     StartServices --> TestAPI
-    
+
     TestAPI --> CURL1[curl localhost:4222/api/system/health]
     CURL1 --> APIWorks{API responds?}
     APIWorks -->|No| CheckAPIPort[Check port 4222<br/>Check firewall]
     APIWorks -->|Yes| TestDB[Test Database]
-    
+
     TestDB --> CURL2[curl localhost:4222/api/lists]
     CURL2 --> DBWorks{Database OK?}
     DBWorks -->|No| CheckDBFile[Check ./data/list_sync.db<br/>exists & writable]
     DBWorks -->|Yes| TestDashboard[Test Dashboard]
-    
-    TestDashboard --> OpenBrowser[Open localhost:3222<br/>in browser]
+
+    TestDashboard --> OpenBrowser[Open localhost:4222<br/>in browser]
     OpenBrowser --> DashWorks{Dashboard loads?}
-    DashWorks -->|No| CheckFrontend[Check port 3222<br/>Check frontend logs]
+    DashWorks -->|No| CheckFrontend[Check port 4222<br/>Check frontend logs]
     DashWorks -->|Yes| TestOverseerr[Test Seerr Connection]
-    
+
     TestOverseerr --> ConfigOverseerr[Check .env:<br/>OVERSEERR_URL<br/>OVERSEERR_API_KEY]
     ConfigOverseerr --> ConnTest{Connection OK<br/>in dashboard?}
-    ConnTest -->|No| FixCreds[Update credentials<br/>Restart: docker-compose restart]
+    ConnTest -->|No| FixCreds[Update credentials<br/>Restart: docker compose restart]
     ConnTest -->|Yes| AddList[Add Test List]
-    
+
     AddList --> AddIMDB[Add IMDb Top list<br/>via dashboard or .env]
     AddIMDB --> TriggerSync[Trigger manual sync]
     TriggerSync --> SyncWorks{Sync completes<br/>successfully?}
-    
-    SyncWorks -->|No| CheckLogs[Check logs:<br/>docker-compose logs]
+
+    SyncWorks -->|No| CheckLogs[Check logs:<br/>docker compose logs]
     SyncWorks -->|Yes| VerifyResults[Verify results<br/>in dashboard]
-    
+
     VerifyResults --> ItemsReq{Items<br/>requested?}
     ItemsReq -->|Yes| AllGood[✅ Installation verified!<br/>Ready for production]
     ItemsReq -->|No| CheckWhy[Check why:<br/>- Already available?<br/>- Matching issues?]
-    
+
     CheckAPIPort --> FixPort[Fix and retry]
     CheckDBFile --> FixDB[Fix and retry]
     CheckFrontend --> FixFrontend[Fix and retry]
@@ -767,7 +694,7 @@ flowchart TD
     FixFrontend --> TestDashboard
     FixIssues --> TriggerSync
     ReviewConfig --> Docs[Check documentation]
-    
+
     style Start fill:#4CAF50
     style AllGood fill:#4CAF50
     style CheckAPIPort fill:#FF9800
@@ -806,7 +733,7 @@ curl http://localhost:4222/api/overseerr/status
 #### 3. Web Interface Test
 ```bash
 # Test dashboard accessibility
-curl -I http://localhost:3222
+curl -I http://localhost:4222
 
 # Expected: HTTP/1.1 200 OK
 ```
@@ -841,7 +768,7 @@ curl http://localhost:4222/api/logs/stream
 curl http://localhost:4222/api/processed?limit=10
 
 # Check analytics
-curl http://localhost:4222/api/analytics/overview
+curl http://localhost:4222/api/stats/sync
 ```
 
 ### Log Verification
@@ -849,13 +776,13 @@ curl http://localhost:4222/api/analytics/overview
 #### Docker Logs
 ```bash
 # View all logs
-docker-compose logs -f
+docker compose logs -f
 
 # View specific service logs
-docker-compose logs -f listsync-full
+docker compose logs -f listsync-full
 
 # Filter by log level
-docker-compose logs listsync-full | grep ERROR
+docker compose logs listsync-full | grep ERROR
 ```
 
 #### Manual Installation Logs
@@ -875,26 +802,26 @@ journalctl -u listsync-frontend -f
 ```mermaid
 flowchart TD
     Start[Need to Update?] --> Backup[Backup Configuration<br/>- Copy .env file<br/>- Backup database<br/>- Save custom configs]
-    
-    Backup --> StopServices[Stop Services<br/>docker-compose down]
-    StopServices --> PullImages[Pull Latest Images<br/>docker-compose pull]
-    PullImages --> StartServices[Start Services<br/>docker-compose up -d]
-    
+
+    Backup --> StopServices[Stop Services<br/>docker compose down]
+    StopServices --> PullImages[Pull Latest Images<br/>docker compose pull]
+    PullImages --> StartServices[Start Services<br/>docker compose up -d]
+
     StartServices --> WaitStart[Wait for Startup<br/>~30 seconds]
     WaitStart --> TestHealth[Test Health<br/>curl localhost:4222/api/system/health]
-    
+
     TestHealth --> HealthOK{Health OK?}
-    HealthOK -->|No| Rollback[Rollback to Previous<br/>docker-compose down<br/>docker-compose up -d]
+    HealthOK -->|No| Rollback[Rollback to Previous<br/>docker compose down<br/>docker compose up -d]
     HealthOK -->|Yes| TestSync[Test Sync Operation<br/>Trigger manual sync]
-    
+
     TestSync --> SyncOK{Sync OK?}
     SyncOK -->|No| DebugIssues[Debug Issues<br/>Check logs and config]
     SyncOK -->|Yes| UpdateComplete[✅ Update Complete!<br/>All systems operational]
-    
+
     Rollback --> DebugRollback[Debug Rollback Issues]
     DebugIssues --> FixIssues[Fix Issues]
     FixIssues --> TestHealth
-    
+
     style Start fill:#4CAF50
     style UpdateComplete fill:#4CAF50
     style Rollback fill:#FF9800
@@ -910,13 +837,13 @@ cp .env .env.backup
 cp data/list_sync.db data/list_sync.db.backup
 
 # 2. Pull latest images
-docker-compose pull
+docker compose pull
 
 # 3. Restart with new images
-docker-compose up -d
+docker compose up -d
 
 # 4. Verify update
-docker-compose ps
+docker compose ps
 curl http://localhost:4222/api/system/health
 ```
 
@@ -929,18 +856,20 @@ cp data/list_sync.db data/list_sync.db.backup
 # 2. Pull latest code
 git pull origin main
 
-# 3. Update Python dependencies
-source venv/bin/activate
-pip install -r requirements.txt --upgrade
-
-# 4. Update frontend dependencies
+# 3. Update frontend dependencies and rebuild the static export
 cd listsync-nuxt
 npm install
-npm run build
+npm run generate
+cp -r .output/public ../backend/internal/webui/dist/
 cd ..
 
-# 5. Restart services
-sudo systemctl restart listsync-backend listsync-frontend
+# 4. Rebuild the Go service
+cd backend
+go build -o ../listsync ./cmd/listsync
+cd ..
+
+# 5. Restart the service
+sudo systemctl restart listsync
 ```
 
 ### Maintenance Tasks
@@ -969,12 +898,12 @@ sudo systemctl restart listsync-backend listsync-frontend
 **Port Already in Use:**
 ```bash
 # Check what's using the port
-sudo netstat -tlnp | grep :3222
+sudo netstat -tlnp | grep :4222
 sudo netstat -tlnp | grep :4222
 
 # Change ports in docker-compose.yml
 ports:
-  - "8080:3222"  # Use different host port
+  - "8080:4222"  # Use different host port
   - "8081:4222"
 ```
 
@@ -991,37 +920,24 @@ sudo chmod 666 /var/run/docker.sock
 **Container Won't Start:**
 ```bash
 # Check logs for errors
-docker-compose logs listsync-full
+docker compose logs listsync-full
 
 # Check container status
-docker-compose ps
+docker compose ps
 
 # Try rebuilding
-docker-compose build --no-cache
-docker-compose up -d
+docker compose build --no-cache
+docker compose up -d
 ```
 
 #### Manual Installation Issues
 
-**Python Version Too Old:**
+**Go Version Too Old:**
 ```bash
-# Check Python version
-python3 --version
+# Check Go version (needs 1.27+)
+go version
 
-# Install newer Python (Ubuntu)
-sudo apt install python3.12 python3.12-venv
-
-# Use specific Python version
-python3.12 -m venv venv
-```
-
-**Chrome/Selenium Issues:**
-```bash
-# Install Chrome dependencies
-sudo apt install libxss1 libappindicator1 libindicator7
-
-# Test Chrome headless
-google-chrome --headless --no-sandbox --disable-gpu --dump-dom https://google.com
+# Install a current Go toolchain from https://go.dev/dl/
 ```
 
 **Node.js Build Failures:**

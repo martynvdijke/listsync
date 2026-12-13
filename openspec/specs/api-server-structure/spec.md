@@ -1,55 +1,56 @@
 # api-server-structure Specification
 
 ## Purpose
-TBD - created by archiving change modularize-api-server. Update Purpose after archive.
-## Requirements
-### Requirement: Domain-based router organization
 
-The API SHALL be organized into FastAPI routers grouped by domain, and no single module SHALL contain the majority of the application's route handlers.
+Keep the Go HTTP layer organised by domain so handlers stay thin and testable.
+
+## Requirements
+### Requirement: Domain-based handler organization
+
+The API SHALL be organized into Go files grouped by domain under `backend/internal/api`, and no single file SHALL contain the majority of the application's route handlers.
 
 #### Scenario: Routes are grouped by domain
 
-- **WHEN** inspecting the application package
-- **THEN** route handlers are separated into routers such as system/setup, lists/items, sync, collections, images, settings, logs, analytics, and sync-history
+- **WHEN** inspecting `backend/internal/api`
+- **THEN** handlers are separated into files such as system, lists/items, sync, collections, images, settings, logs, analytics, and sync-history
 
 #### Scenario: No monolith module remains
 
-- **WHEN** counting route decorators per module
-- **THEN** no single module contains all 90 endpoints; handlers are distributed across domain modules
+- **WHEN** counting route registrations per file
+- **THEN** no single file contains every route; handlers are distributed across domain files
 
-### Requirement: Single application factory
+### Requirement: Single server constructor
 
-The application SHALL be constructed by a single factory (`create_app()`) that registers routers, middleware, and startup hooks, so the app can be instantiated in tests without importing a fully configured global.
+The HTTP server SHALL be constructed by one function that registers routes and middleware and accepts its dependencies (store, providers, config), so it can be built in tests without binding a port.
 
-#### Scenario: App can be built in a test
+#### Scenario: Server can be built in a test
 
-- **WHEN** a test imports and calls `create_app()`
-- **THEN** a configured FastAPI instance is returned and routes are registered, without starting background sync or binding a port
+- **WHEN** a test calls the server constructor with a fake or temporary store
+- **THEN** a configured `http.Handler` is returned and routes are registered, without starting the sync engine or binding a port
 
 ### Requirement: Thin HTTP handlers
 
-HTTP handlers SHALL validate input, call a domain/service function, and shape the response; they SHALL NOT contain large inline algorithms (log parsing, analytics aggregation, subprocess orchestration).
+HTTP handlers SHALL decode and validate input, call a store or engine function, and shape the response; they SHALL NOT contain large inline algorithms.
 
 #### Scenario: Handler delegates logic
 
 - **WHEN** reading any route handler
-- **THEN** its non-trivial logic lives in a service or query module, and the handler body is primarily request/response plumbing
+- **THEN** its non-trivial logic lives in a store, provider, or engine package, and the handler body is primarily request/response plumbing
 
-### Requirement: Stable entrypoint compatibility
+### Requirement: Stable entrypoint
 
-The existing deployment entrypoint SHALL continue to work: `uvicorn api_server:app` MUST resolve to the application.
+The service entrypoint SHALL remain `backend/cmd/listsync`, building one binary that serves the API and the embedded frontend.
 
 #### Scenario: Existing start command still works
 
-- **WHEN** the service starts via the current `start_api.py` / `uvicorn api_server:app` command
-- **THEN** the application starts unchanged
+- **WHEN** the service starts via `docker compose up -d` or `go run ./cmd/listsync`
+- **THEN** the API and frontend are served on port 4222
 
-### Requirement: No observable API behavior change
+### Requirement: No observable API behavior change without intent
 
-The refactor SHALL NOT change HTTP behavior; the OpenAPI surface (paths, methods, response schemas) before and after SHALL be equivalent.
+A refactor SHALL NOT change HTTP behavior unintentionally; the route inventory (paths, methods, response shapes) SHALL be updated in `docs/api-reference.md` whenever it changes.
 
-#### Scenario: Route inventory is unchanged
+#### Scenario: Route inventory is reviewed
 
-- **WHEN** the OpenAPI schema is captured before and after the refactor
-- **THEN** the set of paths and methods is identical and every existing test suite passes
-
+- **WHEN** a route is added, removed or renamed
+- **THEN** `docs/api-reference.md` and the handler tests are updated in the same change

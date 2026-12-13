@@ -6,12 +6,14 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/martynvdijke/listsync/backend/internal/config"
 	"github.com/martynvdijke/listsync/backend/internal/provider"
+	"github.com/martynvdijke/listsync/backend/internal/settings"
 	"github.com/martynvdijke/listsync/backend/internal/store"
 	"github.com/martynvdijke/listsync/backend/internal/sync"
 )
@@ -327,5 +329,64 @@ func TestDurationFromHours(t *testing.T) {
 	}
 	if got := durationFromHours(1.5); got != 90*time.Minute {
 		t.Errorf("durationFromHours(1.5) = %v, want 1h30m", got)
+	}
+}
+
+// --- Log sink and metadata client wiring (appended) ---
+
+func TestNewLoggerWritesStdoutAndPythonFormatFile(t *testing.T) {
+	dir := t.TempDir()
+	var stdout bytes.Buffer
+
+	logger := newLogger(&stdout, dir)
+	logger.Info("hello from the service", "component", "test")
+
+	if !strings.Contains(stdout.String(), "hello from the service") {
+		t.Errorf("stdout = %q, want the human text line", stdout.String())
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "list_sync.log"))
+	if err != nil {
+		t.Fatalf("read log file: %v", err)
+	}
+	line := string(raw)
+	if !regexp.MustCompile(`^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3} - INFO - hello from the service`).MatchString(line) {
+		t.Errorf("log line = %q, want the Python-compatible shape", line)
+	}
+}
+
+func TestNewLoggerFallsBackToStdoutWhenDataDirIsUnusable(t *testing.T) {
+	blocker := filepath.Join(t.TempDir(), "not-a-dir")
+	if err := os.WriteFile(blocker, []byte("x"), 0o644); err != nil {
+		t.Fatalf("write blocker: %v", err)
+	}
+	var stdout bytes.Buffer
+
+	logger := newLogger(&stdout, blocker)
+	logger.Info("still serving")
+
+	if !strings.Contains(stdout.String(), "logging to stdout only") {
+		t.Errorf("stdout = %q, want the open-failure warning", stdout.String())
+	}
+	if !strings.Contains(stdout.String(), "still serving") {
+		t.Errorf("stdout = %q, want logging to continue", stdout.String())
+	}
+}
+
+func TestMetadataClientUsesResolvedTMDbKey(t *testing.T) {
+	withEngineEnv(t, func(string) string { return "" })
+	st := &fakeEngineStore{rows: []store.SettingRow{setting("tmdb_key", "tmdb-key")}}
+
+	client := metadataClient(context.Background(), engineConfig(t), st, testLogger(&bytes.Buffer{}))
+	if client == nil || !client.Available() {
+		t.Fatalf("metadataClient = %v, want an available client from tmdb_key", client)
+	}
+}
+
+func TestEngineRunOptionsDefaultsUser(t *testing.T) {
+	if got := engineRunOptions(settings.Values{Overseerr4K: true}); got.Is4K != true || got.DefaultUserID != "1" {
+		t.Errorf("engineRunOptions = %+v, want Is4K true and user 1", got)
+	}
+	if got := engineRunOptions(settings.Values{OverseerrUserID: "7"}); got.DefaultUserID != "7" {
+		t.Errorf("engineRunOptions user = %q, want 7", got.DefaultUserID)
 	}
 }

@@ -601,7 +601,6 @@ graph LR
     style C fill:#9333ea,stroke:#a855f7,stroke-width:3px
     style DB fill:#581c87,stroke:#6b21a8,stroke-width:3px
     style P fill:#a855f7,stroke:#9333ea,stroke-width:2px
-    style S fill:#8b5cf6,stroke:#7c3aed,stroke-width:2px
     style Tr fill:#7c3aed,stroke:#6b21a8,stroke-width:2px
     style Tm fill:#6b21a8,stroke:#581c87,stroke-width:2px
     style A fill:#9333ea,stroke:#7c2d12,stroke-width:2px
@@ -615,7 +614,7 @@ graph LR
 
     %% Subgraph Style
     classDef sub fill:none,stroke:#a855f7,stroke-width:1px,stroke-dasharray: 3 3
-    class ui,core,prov,scrap,api,pipe,out sub
+    class ui,core,prov,api,pipe,out sub
 ```
 
 For a detailed technical breakdown, see our [Architecture Documentation](/docs/architecture.md).

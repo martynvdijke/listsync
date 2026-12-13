@@ -21,10 +21,9 @@ This comprehensive guide covers how to contribute to ListSync, including develop
 Before contributing to ListSync, ensure you have:
 
 - **Git** for version control
-- **Python 3.12+** for backend development
-- **Node.js 18+** for frontend development
+- **Go 1.27+** for backend development
+- **Node.js 22+** for frontend development
 - **Docker & Docker Compose** for containerized development
-- **Chrome/Chromium** for Selenium testing
 - **Code Editor** (VS Code recommended)
 
 ### Development Workflow
@@ -48,7 +47,7 @@ flowchart TD
     Approved -->|No| Address[Address Feedback]
     Approved -->|Yes| Merge[Merge to Main]
     Address --> Review
-    
+
     style Start fill:#4CAF50
     style Merge fill:#4CAF50
     style Fix fill:#FF9800
@@ -64,13 +63,10 @@ flowchart TD
 git clone https://github.com/YOUR_USERNAME/list-sync.git
 cd list-sync
 
-# 2. Setup development environment
-./scripts/setup-dev.sh
+# 2. Start development services
+docker compose -f docker-compose.local.yml up -d --build
 
-# 3. Start development services
-docker-compose -f docker-compose.local.yml up -d
-
-# 4. Verify setup
+# 3. Verify setup
 curl http://localhost:4222/api/system/health
 ```
 
@@ -78,26 +74,16 @@ curl http://localhost:4222/api/system/health
 
 #### Backend Setup
 ```bash
-# 1. Create Python virtual environment
-python3 -m venv venv
-source venv/bin/activate  # On Windows: venv\Scripts\activate
+cd backend
 
-# 2. Install dependencies
-pip install -r requirements.txt
-pip install -r api_requirements.txt
+# 1. Install dependencies
+go mod download
 
-# 3. Install development dependencies
-pip install -r requirements-dev.txt
+# 2. Setup pre-commit hooks (from the repo root)
+cd .. && pre-commit install && cd backend
 
-# 4. Setup pre-commit hooks
-pre-commit install
-
-# 5. Initialize database
-python -m list_sync.database
-
-# 6. Start backend services
-python -m list_sync  # Core sync service
-python -m api_server  # API server
+# 3. Start the service (schema is created on open)
+go run ./cmd/listsync
 ```
 
 #### Frontend Setup
@@ -111,8 +97,8 @@ npm install
 # 3. Start development server
 npm run dev
 
-# 4. Build for production (optional)
-npm run build
+# 4. Build the static export for embedding
+npm run generate
 ```
 
 ### Docker Development
@@ -120,16 +106,16 @@ npm run build
 #### Local Development with Docker
 ```bash
 # 1. Build development image
-docker-compose -f docker-compose.local.yml build
+docker compose -f docker-compose.local.yml build
 
 # 2. Start development environment
-docker-compose -f docker-compose.local.yml up -d
+docker compose -f docker-compose.local.yml up -d
 
 # 3. View logs
-docker-compose -f docker-compose.local.yml logs -f
+docker compose -f docker-compose.local.yml logs -f
 
-# 4. Execute commands in container
-docker-compose -f docker-compose.local.yml exec listsync-full bash
+# 4. Execute commands in the container
+docker compose -f docker-compose.local.yml exec listsync-full sh
 ```
 
 #### Development Configuration
@@ -140,8 +126,7 @@ OVERSEERR_API_KEY=your_dev_api_key
 IMDB_LISTS=top
 SYNC_INTERVAL=0.5
 AUTOMATED_MODE=false
-DEBUG=true
-LOG_LEVEL=DEBUG
+LISTS_SYNC_ENGINE_ENABLED=false
 ```
 
 ## 📁 Project Structure
@@ -150,35 +135,21 @@ LOG_LEVEL=DEBUG
 
 ```
 list-sync/
-├── list_sync/                 # Core Python package
-│   ├── __init__.py
-│   ├── main.py               # Main sync engine
-│   ├── config.py             # Configuration management
-│   ├── database.py           # Database operations
-│   ├── api/                  # API package
-│   │   ├── __init__.py
-│   │   └── overseerr.py      # Seerr API client
-│   ├── providers/            # List provider implementations
-│   │   ├── __init__.py
-│   │   ├── imdb.py
-│   │   ├── trakt.py
-│   │   ├── letterboxd.py
-│   │   ├── mdblist.py
-│   │   └── stevenlu.py
-│   ├── notifications/        # Notification services
-│   │   ├── __init__.py
-│   │   └── gotify.py
-│   ├── ui/                   # CLI interface
-│   │   ├── __init__.py
-│   │   ├── cli.py
-│   │   └── display.py
-│   └── utils/                # Utility functions
-│       ├── __init__.py
-│       ├── helpers.py
-│       ├── logger.py
-│       └── timezone_utils.py
+├── backend/                  # The Go service (API + sync engine + embedded UI)
+│   ├── cmd/listsync/         # Entrypoint: config, store, server, engine
+│   ├── internal/api/         # HTTP routes and middleware
+│   ├── internal/auth/        # OIDC and session handling
+│   ├── internal/config/      # Process configuration
+│   ├── internal/listsimport/ # One-time *_LISTS import
+│   ├── internal/provider/    # List providers (imdb, trakt, anilist, tmdb, ...)
+│   ├── internal/secret/      # Fernet-compatible secret encryption
+│   ├── internal/seerr/       # Seerr client
+│   ├── internal/settings/    # Database-backed settings
+│   ├── internal/store/       # SQLite schema, migrations, queries
+│   ├── internal/sync/        # Scheduler and sync sessions
+│   ├── internal/webui/       # Embedded static Nuxt export
+│   └── go.mod
 ├── listsync-nuxt/            # Frontend application
-│   ├── app/                  # Nuxt 3 app directory
 │   ├── components/           # Vue components
 │   ├── pages/                # Application pages
 │   ├── composables/          # Vue composables
@@ -186,63 +157,41 @@ list-sync/
 │   ├── services/             # API services
 │   ├── types/                # TypeScript types
 │   └── utils/                # Utility functions
-├── api_server.py             # FastAPI server
-├── requirements.txt          # Python dependencies
-├── api_requirements.txt      # API-specific dependencies
-├── requirements-dev.txt      # Development dependencies
-├── pyproject.toml            # Python project configuration
+├── data/                     # Runtime data (DB, image cache, collections catalogue)
+├── docs/                     # Documentation
+├── Dockerfile                # Single-process image
 ├── docker-compose.yml        # Production Docker setup
 ├── docker-compose.local.yml  # Development Docker setup
-├── docker-compose.core.yml   # Core-only Docker setup
-├── Dockerfile                # Main Docker image
-├── Dockerfile.core           # Core-only Docker image
 ├── .env.example              # Environment template
-├── .gitignore                # Git ignore rules
-├── .pre-commit-config.yaml   # Pre-commit hooks
-├── README.md                 # Project overview
-└── docs/                     # Documentation
-    ├── README.md
-    ├── user-guide.md
-    ├── api-reference.md
-    ├── installation.md
-    ├── configuration.md
-    ├── troubleshooting.md
-    ├── architecture.md
-    └── contributing.md
+└── .pre-commit-config.yaml   # Pre-commit hooks
 ```
 
 ### Code Organization
 
 #### Backend Structure
-```python
-# list_sync/main.py - Main sync engine
-class SyncEngine:
-    """Central sync orchestration service"""
-    
-    def __init__(self):
-        self.providers = ProviderRegistry()
-        self.overseerr = OverseerrClient()
-        self.database = DatabaseManager()
-    
-    async def sync_all_lists(self):
-        """Orchestrate complete sync process"""
-        pass
+```go
+// internal/sync/engine.go - sync orchestration
+type Engine struct {
+    providers *provider.Registry
+    seerr     *seerr.Client
+    store     *store.Store
+}
 
-# list_sync/providers/imdb.py - IMDb provider
-class IMDbProvider(ListProvider):
-    """IMDb list provider implementation"""
-    
-    async def fetch_items(self, list_id: str) -> List[Dict[str, Any]]:
-        """Fetch items from IMDb list"""
-        pass
+func (e *Engine) Run(ctx context.Context, list store.List) error {
+    items, err := e.providers.Fetch(ctx, list.Type, list.ID)
+    if err != nil {
+        return err
+    }
+    return e.processItems(ctx, items, list)
+}
 
-# list_sync/api/overseerr.py - Seerr client
-class OverseerrClient:
-    """Seerr API client"""
-    
-    async def search_media(self, title: str, media_type: str, year: int) -> Dict[str, Any]:
-        """Search for media in Seerr"""
-        pass
+// internal/provider/imdb.go - IMDb provider
+type IMDb struct{ client *http.Client }
+
+func (p IMDb) Fetch(ctx context.Context, listID string) ([]sync.Item, error) { ... }
+
+// internal/seerr/client.go - Seerr client
+func (c *Client) Search(ctx context.Context, title, mediaType string, year int) (Result, error) { ... }
 ```
 
 #### Frontend Structure
@@ -250,11 +199,11 @@ class OverseerrClient:
 // listsync-nuxt/composables/useApi.ts - API composable
 export const useApi = () => {
   const apiClient = new ApiClient()
-  
+
   const getSystemHealth = async () => {
     return await apiClient.get('/api/system/health')
   }
-  
+
   return {
     getSystemHealth,
     // ... other API methods
@@ -264,12 +213,12 @@ export const useApi = () => {
 // listsync-nuxt/stores/lists.ts - Lists store
 export const useListsStore = defineStore('lists', () => {
   const lists = ref<List[]>([])
-  
+
   const fetchLists = async () => {
     const response = await api.get('/api/lists')
     lists.value = response.data.lists
   }
-  
+
   return {
     lists,
     fetchLists,
@@ -280,70 +229,57 @@ export const useListsStore = defineStore('lists', () => {
 
 ## 📝 Coding Standards
 
-### Python Standards
+### Go Standards
 
 #### Code Style
-- **PEP 8**: Follow Python PEP 8 style guide
-- **Black**: Use Black for code formatting
-- **isort**: Use isort for import sorting
-- **Line Length**: Maximum 88 characters (Black default)
-- **Type Hints**: Use type hints for all functions and methods
+- **gofmt**: Run `gofmt -w` (the CI checks `gofmt -l`)
+- **go vet**: `go vet ./...` must be clean
+- **Line Length**: No hard limit; keep lines readable
+- **Errors**: Return errors; wrap with context where it helps
+- **Imports**: Standard library first, then module-internal packages
 
-#### Example Python Code
-```python
-from typing import List, Dict, Any, Optional
-import logging
-from dataclasses import dataclass
+#### Example Go Code
+```go
+package sync
 
-logger = logging.getLogger(__name__)
+import (
+    "context"
+    "fmt"
+)
 
-@dataclass
-class MediaItem:
-    """Represents a media item from a list provider."""
-    title: str
-    year: Optional[int]
-    media_type: str
-    imdb_id: Optional[str]
-    
-    def __post_init__(self):
-        """Validate media item data after initialization."""
-        if not self.title:
-            raise ValueError("Title is required")
-        if self.media_type not in ["movie", "tv"]:
-            raise ValueError("Media type must be 'movie' or 'tv'")
+// Item is one media entry from a provider.
+type Item struct {
+    Title     string
+    Year      int
+    MediaType string // "movie" or "tv"
+    IMDbID    string
+}
 
-class ListProvider(ABC):
-    """Abstract base class for list providers."""
-    
-    @abstractmethod
-    async def fetch_items(self, list_id: str) -> List[MediaItem]:
-        """
-        Fetch media items from the list provider.
-        
-        Args:
-            list_id: The identifier for the list to fetch
-            
-        Returns:
-            List of media items from the provider
-            
-        Raises:
-            ValueError: If list_id is invalid
-            ConnectionError: If unable to connect to provider
-        """
-        pass
-    
-    @abstractmethod
-    def validate_list_id(self, list_id: str) -> bool:
-        """Validate that the list_id is in the correct format."""
-        pass
+// Provider fetches one list.
+type Provider interface {
+    Fetch(ctx context.Context, listID string) ([]Item, error)
+}
+
+// Process validates items before they are requested.
+func Process(items []Item) error {
+    for _, item := range items {
+        if item.Title == "" {
+            return fmt.Errorf("item has no title: %#v", item)
+        }
+        if item.MediaType != "movie" && item.MediaType != "tv" {
+            return fmt.Errorf("bad media type %q", item.MediaType)
+        }
+    }
+    return nil
+}
 ```
 
-#### Python Best Practices
-- **Error Handling**: Use specific exception types
-- **Logging**: Use structured logging with appropriate levels
-- **Documentation**: Include docstrings for all public methods
-- **Testing**: Write unit tests for all new functionality
-- **Performance**: Use async/await for I/O operations
+#### Go Best Practices
+- **Error Handling**: Return and wrap errors; do not panic on input
+- **Logging**: Use `log/slog` with key/value attributes
+- **Documentation**: Comment exported identifiers
+- **Testing**: Table-driven tests; `httptest` for HTTP clients
+- **Concurrency**: Respect `context.Context` cancellation
 
 ### TypeScript/Vue Standards
 
@@ -398,18 +334,18 @@ export interface SyncResult {
         <span class="item-count">{{ list.item_count }} items</span>
       </div>
     </div>
-    
+
     <div class="list-actions">
-      <button 
-        @click="handleSync" 
+      <button
+        @click="handleSync"
         :disabled="isSyncing"
         class="btn btn-primary"
       >
         {{ isSyncing ? 'Syncing...' : 'Sync Now' }}
       </button>
-      
-      <button 
-        @click="handleEdit" 
+
+      <button
+        @click="handleEdit"
         class="btn btn-secondary"
       >
         Edit
@@ -501,76 +437,29 @@ const handleEdit = () => {
 - **Documentation**: OpenAPI/Swagger documentation
 
 #### Example API Endpoint
-```python
-from fastapi import APIRouter, HTTPException, Depends
-from pydantic import BaseModel
-from typing import List, Optional
-
-router = APIRouter(prefix="/api/lists", tags=["lists"])
-
-class ListCreate(BaseModel):
-    list_type: str
-    list_id: str
-    list_url: Optional[str] = None
-    description: Optional[str] = None
-    auto_sync: bool = True
-    priority: str = "normal"
-    item_limit: Optional[int] = None
-
-class ListResponse(BaseModel):
-    id: int
-    list_type: str
-    list_id: str
-    list_url: str
-    description: str
-    item_count: int
-    last_synced: Optional[str]
-    status: str
-    auto_sync: bool
-    priority: str
-    created_at: str
-    updated_at: str
-
-@router.post("/", response_model=ListResponse)
-async def create_list(
-    list_data: ListCreate,
-    db: Database = Depends(get_database)
-) -> ListResponse:
-    """
-    Create a new list configuration.
-    
-    Args:
-        list_data: List configuration data
-        db: Database dependency
-        
-    Returns:
-        Created list configuration
-        
-    Raises:
-        HTTPException: If list creation fails
-    """
-    try:
-        # Validate list ID format
-        provider = get_provider(list_data.list_type)
-        if not provider.validate_list_id(list_data.list_id):
-            raise HTTPException(
-                status_code=400,
-                detail=f"Invalid {list_data.list_type} list ID format"
-            )
-        
-        # Create list in database
-        list_id = await db.create_list(list_data.dict())
-        
-        # Fetch created list
-        created_list = await db.get_list(list_id)
-        
-        return ListResponse(**created_list)
-        
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except Exception as e:
-        logger.error(f"Failed to create list: {e}")
-        raise HTTPException(status_code=500, detail="Internal server error")
+```go
+// internal/api/lists.go
+func (s *Server) handleAddList(w http.ResponseWriter, r *http.Request) {
+    var req struct {
+        ListType    string `json:"list_type"`
+        ListID      string `json:"list_id"`
+        Description string `json:"description"`
+    }
+    if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+        writeError(w, http.StatusBadRequest, "invalid JSON body")
+        return
+    }
+    if _, ok := s.providers.Lookup(req.ListType); !ok {
+        writeError(w, http.StatusBadRequest, "unknown list type")
+        return
+    }
+    list, err := s.store.AddList(r.Context(), req.ListType, req.ListID, req.Description)
+    if err != nil {
+        writeError(w, http.StatusInternalServerError, "failed to add list")
+        return
+    }
+    writeJSON(w, http.StatusCreated, list)
+}
 ```
 
 ## 🧪 Testing Guidelines
@@ -584,19 +473,19 @@ graph TB
         Integration[Integration Tests<br/>Component Interaction]
         E2E[End-to-End Tests<br/>Full System]
     end
-    
+
     subgraph "Test Types"
-        Backend[Backend Tests<br/>Python/pytest]
-        Frontend[Frontend Tests<br/>Vue/Vitest]
-        API[API Tests<br/>FastAPI/httpx]
-        E2E[E2E Tests<br/>Playwright]
+        Backend[Backend Tests<br/>Go/testing]
+        Frontend[Frontend Tests<br/>Nuxt typecheck]
+        API[API Tests<br/>httptest]
+        E2E[Integration Tests<br/>real SQLite]
     end
-    
+
     Unit --> Backend
     Unit --> Frontend
     Integration --> API
     E2E --> E2E
-    
+
     style Unit fill:#4CAF50
     style Integration fill:#FF9800
     style E2E fill:#2196F3
@@ -605,117 +494,67 @@ graph TB
 ### Backend Testing
 
 #### Unit Tests
-```python
-# tests/test_providers/test_imdb.py
-import pytest
-from unittest.mock import Mock, patch
-from list_sync.providers.imdb import IMDbProvider
+```go
+// internal/provider/imdb_test.go
+package provider
 
-class TestIMDbProvider:
-    """Test cases for IMDb provider."""
-    
-    @pytest.fixture
-    def provider(self):
-        """Create IMDb provider instance."""
-        return IMDbProvider()
-    
-    def test_validate_list_id_chart(self, provider):
-        """Test chart list ID validation."""
-        assert provider.validate_list_id("top") is True
-        assert provider.validate_list_id("boxoffice") is True
-        assert provider.validate_list_id("moviemeter") is True
-        assert provider.validate_list_id("tvmeter") is True
-    
-    def test_validate_list_id_user_list(self, provider):
-        """Test user list ID validation."""
-        assert provider.validate_list_id("ls123456789") is True
-        assert provider.validate_list_id("ls987654321") is True
-        assert provider.validate_list_id("ls000000001") is True
-    
-    def test_validate_list_id_invalid(self, provider):
-        """Test invalid list ID validation."""
-        assert provider.validate_list_id("invalid") is False
-        assert provider.validate_list_id("ls") is False
-        assert provider.validate_list_id("") is False
-        assert provider.validate_list_id(None) is False
-    
-    @pytest.mark.asyncio
-    async def test_fetch_items_chart(self, provider):
-        """Test fetching items from chart."""
-        with patch('list_sync.providers.imdb.SB') as mock_sb:
-            # Mock SeleniumBase response
-            mock_sb.return_value.__enter__.return_value.find_elements.return_value = [
-                Mock(text="The Shawshank Redemption", get_attribute=Mock(return_value="1994")),
-                Mock(text="The Godfather", get_attribute=Mock(return_value="1972"))
-            ]
-            
-            items = await provider.fetch_items("top")
-            
-            assert len(items) == 2
-            assert items[0]["title"] == "The Shawshank Redemption"
-            assert items[0]["year"] == 1994
-            assert items[0]["media_type"] == "movie"
-    
-    @pytest.mark.asyncio
-    async def test_fetch_items_error_handling(self, provider):
-        """Test error handling during fetch."""
-        with patch('list_sync.providers.imdb.SB') as mock_sb:
-            mock_sb.return_value.__enter__.return_value.open.side_effect = Exception("Connection error")
-            
-            with pytest.raises(ConnectionError):
-                await provider.fetch_items("top")
+import (
+    "context"
+    "net/http"
+    "net/http/httptest"
+    "testing"
+)
+
+func TestIMDbChart(t *testing.T) {
+    srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+        w.Header().Set("Content-Type", "application/json")
+        w.Write([]byte(`{"items":[{"title":"The Shawshank Redemption","year":1994,"type":"movie"}]}`))
+    }))
+    defer srv.Close()
+
+    p := IMDb{client: srv.Client(), baseURL: srv.URL}
+    items, err := p.Fetch(context.Background(), "top")
+    if err != nil {
+        t.Fatal(err)
+    }
+    if len(items) != 1 {
+        t.Fatalf("got %d items, want 1", len(items))
+    }
+    if items[0].Title != "The Shawshank Redemption" || items[0].Year != 1994 {
+        t.Fatalf("unexpected item: %#v", items[0])
+    }
+}
+
+func TestIMDbBadListID(t *testing.T) {
+    p := IMDb{client: http.DefaultClient}
+    if _, err := p.Fetch(context.Background(), ""); err == nil {
+        t.Fatal("expected an error for an empty list id")
+    }
+}
 ```
 
 #### Integration Tests
-```python
-# tests/test_integration/test_sync_engine.py
-import pytest
-from unittest.mock import Mock, patch
-from list_sync.main import SyncEngine
-from list_sync.database import DatabaseManager
+```go
+// internal/api/integration_test.go
+func TestReadOnlyAPIWithSQLite(t *testing.T) {
+    st, err := store.Open(filepath.Join(t.TempDir(), "list_sync.db"))
+    if err != nil {
+        t.Fatal(err)
+    }
+    defer st.Close()
 
-class TestSyncEngineIntegration:
-    """Integration tests for sync engine."""
-    
-    @pytest.fixture
-    async def sync_engine(self):
-        """Create sync engine with mocked dependencies."""
-        engine = SyncEngine()
-        engine.database = Mock(spec=DatabaseManager)
-        engine.overseerr = Mock()
-        return engine
-    
-    @pytest.mark.asyncio
-    async def test_sync_single_list_integration(self, sync_engine):
-        """Test complete sync process for single list."""
-        # Setup mocks
-        mock_list = {
-            "id": 1,
-            "list_type": "imdb",
-            "list_id": "top",
-            "auto_sync": True
-        }
-        
-        sync_engine.database.get_active_lists.return_value = [mock_list]
-        
-        with patch('list_sync.main.ProviderRegistry') as mock_registry:
-            mock_provider = Mock()
-            mock_provider.fetch_items.return_value = [
-                {"title": "Test Movie", "year": 2023, "media_type": "movie", "imdb_id": "tt1234567"}
-            ]
-            mock_registry.return_value.get.return_value = mock_provider
-            
-            # Mock Seerr responses
-            sync_engine.overseerr.search_media.return_value = {"id": 12345, "status": "available"}
-            sync_engine.overseerr.request_media.return_value = {"success": True}
-            
-            # Run sync
-            await sync_engine.sync_single_list(mock_list)
-            
-            # Verify interactions
-            mock_provider.fetch_items.assert_called_once_with("top")
-            sync_engine.overseerr.search_media.assert_called_once()
-            sync_engine.database.save_sync_result.assert_called()
+    srv := httptest.NewServer(api.NewServer(st, api.Options{}))
+    defer srv.Close()
+
+    resp, err := http.Get(srv.URL + "/api/lists")
+    if err != nil {
+        t.Fatal(err)
+    }
+    defer resp.Body.Close()
+    if resp.StatusCode != http.StatusOK {
+        t.Fatalf("status = %d, want 200", resp.StatusCode)
+    }
+}
 ```
 
 ### Frontend Testing
@@ -748,41 +587,41 @@ describe('ListCard', () => {
     const wrapper = mount(ListCard, {
       props: { list: mockList }
     })
-    
+
     expect(wrapper.find('.list-title').text()).toBe('IMDb Top 250 Movies')
     expect(wrapper.find('.list-type').text()).toBe('imdb')
     expect(wrapper.find('.item-count').text()).toBe('250 items')
   })
-  
+
   it('emits sync event when sync button is clicked', async () => {
     const wrapper = mount(ListCard, {
       props: { list: mockList }
     })
-    
+
     const syncButton = wrapper.find('[data-testid="sync-button"]')
     await syncButton.trigger('click')
-    
+
     expect(wrapper.emitted('sync')).toBeTruthy()
     expect(wrapper.emitted('sync')?.[0]).toEqual([1])
   })
-  
+
   it('emits edit event when edit button is clicked', async () => {
     const wrapper = mount(ListCard, {
       props: { list: mockList }
     })
-    
+
     const editButton = wrapper.find('[data-testid="edit-button"]')
     await editButton.trigger('click')
-    
+
     expect(wrapper.emitted('edit')).toBeTruthy()
     expect(wrapper.emitted('edit')?.[0]).toEqual([1])
   })
-  
+
   it('applies correct CSS classes based on status', () => {
     const wrapper = mount(ListCard, {
       props: { list: { ...mockList, status: 'inactive' } }
     })
-    
+
     expect(wrapper.find('.list-card').classes()).toContain('list-card--inactive')
   })
 })
@@ -810,12 +649,12 @@ describe('Lists Store', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
   })
-  
+
   it('initializes with empty lists', () => {
     const store = useListsStore()
     expect(store.lists).toEqual([])
   })
-  
+
   it('fetches lists from API', async () => {
     const mockLists: List[] = [
       {
@@ -833,17 +672,17 @@ describe('Lists Store', () => {
         updated_at: '2024-01-15T09:00:00Z'
       }
     ]
-    
+
     const store = useListsStore()
     const { useApi } = await import('~/composables/useApi')
     const api = useApi()
-    
+
     vi.mocked(api.get).mockResolvedValue({
       data: { lists: mockLists }
     })
-    
+
     await store.fetchLists()
-    
+
     expect(store.lists).toEqual(mockLists)
     expect(api.get).toHaveBeenCalledWith('/api/lists')
   })
@@ -853,110 +692,65 @@ describe('Lists Store', () => {
 ### API Testing
 
 #### API Endpoint Tests
-```python
-# tests/test_api/test_lists.py
-import pytest
-from fastapi.testclient import TestClient
-from unittest.mock import Mock, patch
-from api_server import app
+```go
+// internal/api/lists_test.go
+func TestGetListsEmpty(t *testing.T) {
+    st := newFakeStore()          // the API tests use a fake store
+    srv := httptest.NewServer(api.NewServer(st, api.Options{}))
+    defer srv.Close()
 
-client = TestClient(app)
+    resp, err := http.Get(srv.URL + "/api/lists")
+    if err != nil {
+        t.Fatal(err)
+    }
+    defer resp.Body.Close()
 
-class TestListsAPI:
-    """Test cases for lists API endpoints."""
-    
-    def test_get_lists_empty(self):
-        """Test getting lists when none exist."""
-        with patch('api_server.get_database') as mock_db:
-            mock_db.return_value.get_lists.return_value = []
-            
-            response = client.get("/api/lists")
-            
-            assert response.status_code == 200
-            assert response.json() == {"lists": [], "pagination": {"page": 1, "limit": 50, "total_items": 0, "total_pages": 0, "has_next": False, "has_prev": False}}
-    
-    def test_create_list_success(self):
-        """Test successful list creation."""
-        list_data = {
-            "list_type": "imdb",
-            "list_id": "top",
-            "description": "IMDb Top 250 Movies",
-            "auto_sync": True
-        }
-        
-        with patch('api_server.get_database') as mock_db:
-            mock_db.return_value.create_list.return_value = 1
-            mock_db.return_value.get_list.return_value = {
-                "id": 1,
-                "list_type": "imdb",
-                "list_id": "top",
-                "list_url": "https://www.imdb.com/chart/top",
-                "description": "IMDb Top 250 Movies",
-                "item_count": 0,
-                "last_synced": None,
-                "status": "pending",
-                "auto_sync": True,
-                "priority": "normal",
-                "created_at": "2024-01-15T09:00:00Z",
-                "updated_at": "2024-01-15T09:00:00Z"
-            }
-            
-            response = client.post("/api/lists", json=list_data)
-            
-            assert response.status_code == 201
-            assert response.json()["id"] == 1
-            assert response.json()["list_type"] == "imdb"
-    
-    def test_create_list_invalid_format(self):
-        """Test list creation with invalid format."""
-        list_data = {
-            "list_type": "imdb",
-            "list_id": "invalid",
-            "description": "Invalid List"
-        }
-        
-        response = client.post("/api/lists", json=list_data)
-        
-        assert response.status_code == 400
-        assert "Invalid imdb list ID format" in response.json()["detail"]
-    
-    def test_delete_list_success(self):
-        """Test successful list deletion."""
-        with patch('api_server.get_database') as mock_db:
-            mock_db.return_value.delete_list.return_value = True
-            
-            response = client.delete("/api/lists/1")
-            
-            assert response.status_code == 200
-            assert response.json()["success"] is True
-            mock_db.return_value.delete_list.assert_called_once_with(1)
-    
-    def test_delete_list_not_found(self):
-        """Test deleting non-existent list."""
-        with patch('api_server.get_database') as mock_db:
-            mock_db.return_value.delete_list.return_value = False
-            
-            response = client.delete("/api/lists/999")
-            
-            assert response.status_code == 404
-            assert "List not found" in response.json()["detail"]
+    if resp.StatusCode != http.StatusOK {
+        t.Fatalf("status = %d, want 200", resp.StatusCode)
+    }
+    var body struct {
+        Lists []struct{ ID int `json:"id"` } `json:"lists"`
+    }
+    if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+        t.Fatal(err)
+    }
+    if len(body.Lists) != 0 {
+        t.Fatalf("got %d lists, want 0", len(body.Lists))
+    }
+}
+
+func TestAddListRejectsUnknownType(t *testing.T) {
+    st := newFakeStore()
+    srv := httptest.NewServer(api.NewServer(st, api.Options{}))
+    defer srv.Close()
+
+    resp, err := http.Post(srv.URL+"/api/lists", "application/json",
+        strings.NewReader(`{"list_type":"nope","list_id":"x"}`))
+    if err != nil {
+        t.Fatal(err)
+    }
+    defer resp.Body.Close()
+    if resp.StatusCode != http.StatusBadRequest {
+        t.Fatalf("status = %d, want 400", resp.StatusCode)
+    }
+}
 ```
 
 ### Running Tests
 
 #### Backend Tests
 ```bash
-# Run all Python behavioral tests
-python tests/run_all.py
+# Run the full Go test suite
+cd backend && go test ./... -count=1
 
-# Run a specific test file
-python tests/test_api.py
+# Run one package verbosely
+cd backend && go test ./internal/provider -v
 
-# Run only tests whose name contains "imdb"
-python tests/run_all.py imdb
+# Run tests matching a name
+cd backend && go test ./internal/provider -run IMDb -v
 
-# Run the Go backend tests
-cd backend && go test ./...
+# Formatting and vet gates
+gofmt -l . && go vet ./...
 ```
 
 #### Frontend Tests
@@ -965,7 +759,7 @@ type checker and production build as the frontend verification step:
 ```bash
 cd listsync-nuxt
 npm run typecheck
-npm run build
+npm run generate
 ```
 
 #### E2E / Integration Tests
@@ -977,84 +771,44 @@ cd backend
 go test ./internal/api -run TestReadOnlyAPIWithSQLite -v
 ```
 
-The Python suites under `tests/` are behavioral/unit tests and do not drive a
-browser or reach the network.
-
 ## 📚 Documentation Standards
 
 ### Code Documentation
 
-#### Python Docstrings
-```python
-def fetch_imdb_list(list_id: str) -> List[Dict[str, Any]]:
-    """
-    Fetch media items from an IMDb list.
-    
-    This function retrieves media items from various types of IMDb lists,
-    including charts, user lists, and watchlists. It uses Selenium WebDriver
-    to scrape the IMDb website and extract media information.
-    
-    Args:
-        list_id (str): The IMDb list identifier. Can be:
-            - Chart name (e.g., 'top', 'boxoffice', 'moviemeter', 'tvmeter')
-            - User list ID (e.g., 'ls123456789')
-            - User watchlist ID (e.g., 'ur987654321')
-            - Full URL (e.g., 'https://www.imdb.com/list/ls123456789')
-    
-    Returns:
-        List[Dict[str, Any]]: List of media items, each containing:
-            - title (str): Media title
-            - year (int): Release year
-            - media_type (str): 'movie' or 'tv'
-            - imdb_id (str): IMDb identifier (e.g., 'tt0111161')
-            - description (str): Media description (if available)
-            - rating (float): IMDb rating (if available)
-    
-    Raises:
-        ValueError: If list_id format is invalid
-        ConnectionError: If unable to connect to IMDb
-        TimeoutError: If page load times out
-        Exception: For other unexpected errors
-    
-    Example:
-        >>> items = fetch_imdb_list('top')
-        >>> print(f"Found {len(items)} items")
-        >>> for item in items[:3]:
-        ...     print(f"{item['title']} ({item['year']})")
-        The Shawshank Redemption (1994)
-        The Godfather (1972)
-        The Dark Knight (2008)
-    
-    Note:
-        This function requires Chrome/Chromium to be installed and accessible.
-        It uses headless mode by default but can be configured for debugging.
-        
-        Rate limiting is implemented to be respectful to IMDb's servers.
-        Consider using appropriate delays between requests for large lists.
-    """
-    pass
+#### Go Doc Comments
+```go
+// Fetch retrieves media items from an IMDb list.
+//
+// listID can be a chart name (top, boxoffice, moviemeter, tvmeter), a user
+// list ID (ls123456789), a watchlist ID (ur987654321) or a full IMDb URL.
+//
+// The IMDb provider uses public HTTP/JSON endpoints only; it does not drive a
+// browser. Items whose title or media type cannot be determined are skipped.
+//
+// It returns an error when the request fails or the list ID is not recognised.
+func (p IMDb) Fetch(ctx context.Context, listID string) ([]sync.Item, error) { ... }
 ```
 
 #### TypeScript Documentation
 ```typescript
 /**
  * Fetches media items from an IMDb list.
- * 
+ *
  * This function retrieves media items from various types of IMDb lists,
  * including charts, user lists, and watchlists. It makes HTTP requests
  * to the ListSync API backend which handles the actual list fetching.
- * 
+ *
  * @param listId - The IMDb list identifier. Can be:
  *   - Chart name (e.g., 'top', 'boxoffice', 'moviemeter', 'tvmeter')
  *   - User list ID (e.g., 'ls123456789')
  *   - User watchlist ID (e.g., 'ur987654321')
  *   - Full URL (e.g., 'https://www.imdb.com/list/ls123456789')
- * 
+ *
  * @returns Promise resolving to list of media items
- * 
+ *
  * @throws {ApiError} When API request fails
  * @throws {ValidationError} When list ID format is invalid
- * 
+ *
  * @example
  * ```typescript
  * const items = await fetchIMDbList('top')
@@ -1063,7 +817,7 @@ def fetch_imdb_list(list_id: str) -> List[Dict[str, Any]]:
  *   console.log(`${item.title} (${item.year})`)
  * })
  * ```
- * 
+ *
  * @since 1.0.0
  */
 export async function fetchIMDbList(listId: string): Promise<MediaItem[]> {
@@ -1116,88 +870,32 @@ export async function fetchIMDbList(listId: string): Promise<MediaItem[]> {
 
 ### API Documentation
 
-#### OpenAPI/Swagger Documentation
-```python
-from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel, Field
-from typing import List, Optional
+#### Endpoint Documentation
 
-app = FastAPI(
-    title="ListSync API",
-    description="RESTful API for ListSync media list synchronization",
-    version="1.0.0",
-    contact={
-        "name": "ListSync Team",
-        "url": "https://github.com/Woahai321/list-sync",
-        "email": "support@listsync.dev"
-    },
-    license_info={
-        "name": "MIT License",
-        "url": "https://opensource.org/licenses/MIT"
-    }
-)
+The Go API is documented by its handlers and route table (`internal/api/server.go`)
+and in [API Reference](api-reference.md). When adding an endpoint:
 
-class ListCreate(BaseModel):
-    """Request model for creating a new list."""
-    list_type: str = Field(..., description="Type of list provider", example="imdb")
-    list_id: str = Field(..., description="List identifier", example="top")
-    list_url: Optional[str] = Field(None, description="Full list URL", example="https://www.imdb.com/chart/top")
-    description: Optional[str] = Field(None, description="Human-readable description", example="IMDb Top 250 Movies")
-    auto_sync: bool = Field(True, description="Enable automatic syncing")
-    priority: str = Field("normal", description="Sync priority", example="normal")
-    item_limit: Optional[int] = Field(None, description="Maximum items to sync")
+1. Register the route with its method in `server.go`.
+2. Document the request/response shape in `docs/api-reference.md`.
+3. Add an `httptest`-based test.
 
-class ListResponse(BaseModel):
-    """Response model for list information."""
-    id: int = Field(..., description="Unique list identifier")
-    list_type: str = Field(..., description="Type of list provider")
-    list_id: str = Field(..., description="List identifier")
-    list_url: str = Field(..., description="Full list URL")
-    description: str = Field(..., description="Human-readable description")
-    item_count: int = Field(..., description="Number of items in list")
-    last_synced: Optional[str] = Field(None, description="Last sync timestamp")
-    status: str = Field(..., description="List status")
-    auto_sync: bool = Field(..., description="Automatic sync enabled")
-    priority: str = Field(..., description="Sync priority")
-    created_at: str = Field(..., description="Creation timestamp")
-    updated_at: str = Field(..., description="Last update timestamp")
+**Supported List Types:**
+- `imdb`: IMDb charts and user lists (HTTP/JSON only)
+- `trakt`: Trakt lists and special collections
+- `anilist`: AniList anime lists
+- `tmdb`: TMDB lists
+- `stevenlu`: Steven Lu popular movies
+- `collections`: curated collections
 
-@app.post(
-    "/api/lists",
-    response_model=ListResponse,
-    status_code=201,
-    summary="Create a new list",
-    description="Add a new list configuration to the system for synchronization.",
-    responses={
-        201: {"description": "List created successfully"},
-        400: {"description": "Invalid request data"},
-        422: {"description": "Validation error"},
-        500: {"description": "Internal server error"}
-    }
-)
-async def create_list(list_data: ListCreate):
-    """
-    Create a new list configuration.
-    
-    This endpoint allows you to add a new list to the synchronization system.
-    The list will be fetched and processed according to the specified configuration.
-    
-    **Supported List Types:**
-    - `imdb`: IMDb charts and user lists
-    - `trakt`: Trakt lists and special collections
-    - `letterboxd`: Letterboxd user lists and watchlists
-    - `mdblist`: MDBList collections
-    - `stevenlu`: Steven Lu popular movies
-    
-    **List ID Formats:**
-    - IMDb: `top`, `ls123456789`, `ur987654321`
-    - Trakt: `123456`, `trending:movies`, `popular:shows`
-    - Letterboxd: `username/list-name`, `username/watchlist`
-    - MDBList: `username/collection-name`
-    - Steven Lu: `stevenlu`
-    """
-    pass
-```
+Letterboxd, MDBList and TVDB are no longer supported because they require
+browser automation; `simkl` list fetching returns empty by design.
+
+**List ID Formats:**
+- IMDb: `top`, `ls123456789`, `ur987654321`
+- Trakt: `123456`, `trending:movies`, `popular:shows`
+- AniList: `username`, `username/animelist/Planning`
+- TMDB: `https://www.themoviedb.org/list/12345`
+- Steven Lu: `stevenlu`
 
 ## 🔄 Pull Request Process
 
@@ -1218,7 +916,7 @@ flowchart TD
     Approved -->|No| Address[Address Feedback]
     Approved -->|Yes| Merge[Merge to Main]
     Address --> Review
-    
+
     style Start fill:#4CAF50
     style Merge fill:#4CAF50
     style Fix fill:#FF9800
@@ -1286,7 +984,7 @@ Brief description of the changes made.
 feat(api): add list management endpoints
 fix(providers): handle IMDb rate limiting
 docs(readme): update installation instructions
-style(python): format code with black
+style(backend): gofmt internal/api
 refactor(sync): improve error handling
 test(providers): add IMDb provider tests
 chore(deps): update dependencies
@@ -1325,7 +1023,7 @@ flowchart TD
     Fix --> Build
     Publish --> Deploy[Deploy to Production]
     Deploy --> Complete[Release Complete]
-    
+
     style Start fill:#4CAF50
     style Complete fill:#4CAF50
     style Fix fill:#FF9800
@@ -1339,16 +1037,18 @@ flowchart TD
 - **PATCH**: Bug fixes (backward compatible)
 
 #### Version Bumping
-```bash
-# Patch version (1.0.0 -> 1.0.1)
-npm version patch
+Versions are cut by `semantic-release` from Conventional Commit messages when
+`main` is pushed. The commit type decides the bump:
 
-# Minor version (1.0.0 -> 1.1.0)
-npm version minor
-
-# Major version (1.0.0 -> 2.0.0)
-npm version major
 ```
+fix: ...                 -> patch
+feat: ...                -> minor
+feat!: ... / BREAKING CHANGE: ...  -> major
+```
+
+`semantic-release` writes `CHANGELOG.md`, tags `vX.Y.Z` and publishes the GitHub
+release; the tag push builds and publishes the Docker image. Do not bump
+versions by hand.
 
 ### Release Checklist
 

@@ -107,20 +107,20 @@ flowchart TD
 
     Choose -->|IMDb| IMDB[IMDb Configuration<br/>- Charts<br/>- User Lists<br/>- Watchlists]
     Choose -->|Trakt| Trakt[Trakt Configuration<br/>- Regular Lists<br/>- Special Collections]
-    Choose -->|Letterboxd| Letterboxd[Letterboxd Configuration<br/>- User Lists<br/>- Watchlists]
-    Choose -->|MDBList| MDBList[MDBList Configuration<br/>- Collections]
+    Choose -->|AniList| AniList[AniList Configuration<br/>- Anime Lists]
+    Choose -->|TMDB| TMDB[TMDB Configuration<br/>- Lists]
     Choose -->|Steven Lu| StevenLu[Steven Lu Configuration<br/>- Popular Movies]
 
     IMDB --> IMDBFormat[Format Examples<br/>IMDB_LISTS=top,ls123,ur456]
     Trakt --> TraktFormat[Format Examples<br/>TRAKT_LISTS=123,456<br/>TRAKT_SPECIAL_LISTS=trending:movies]
-    Letterboxd --> LetterboxdFormat[Format Examples<br/>LETTERBOXD_LISTS=user/list]
-    MDBList --> MDBListFormat[Format Examples<br/>MDBLIST_LISTS=user/collection]
+    AniList --> AniListFormat[Format Examples<br/>ANILIST_LISTS=username]
+    TMDB --> TMDBFormat[Format Examples<br/>TMDB_LISTS=https://www.themoviedb.org/list/123]
     StevenLu --> StevenLuFormat[Format Examples<br/>STEVENLU_LISTS=stevenlu]
 
     IMDBFormat --> Validate[Validate Configuration]
     TraktFormat --> Validate
-    LetterboxdFormat --> Validate
-    MDBListFormat --> Validate
+    AniListFormat --> Validate
+    TMDBFormat --> Validate
     StevenLuFormat --> Validate
 
     Validate --> Valid{Valid?}
@@ -223,46 +223,45 @@ TRAKT_RATE_LIMIT=60
 
 ### Letterboxd Lists
 
-#### Configuration Format
-```bash
-# User lists
-LETTERBOXD_LISTS=username/list-name,username/favorites
-
-# Watchlists
-LETTERBOXD_LISTS=username/watchlist,friend/watchlist
-
-# Full URLs
-LETTERBOXD_LISTS=https://letterboxd.com/username/list-name,https://letterboxd.com/username/watchlist
-```
-
-#### Advanced Letterboxd Options
-```bash
-# Pagination limit
-LETTERBOXD_PAGE_LIMIT=10
-
-# Custom user agent
-LETTERBOXD_USER_AGENT="ListSync/1.0"
-```
+Letterboxd lists are **no longer supported**. They require browser automation,
+which ListSync no longer ships. Use IMDb or Trakt instead.
 
 ### MDBList Collections
 
-#### Configuration Format
-```bash
-# User collections
-MDBLIST_LISTS=username/collection-name,curator/best-movies
+MDBList collections are **no longer supported**. They require browser
+automation, which ListSync no longer ships. Use Trakt or TMDB instead.
 
-# Full URLs
-MDBLIST_LISTS=https://mdblist.com/lists/username/collection-name
+### AniList Lists
+
+AniList lists are fetched over the public GraphQL API.
+
+```bash
+# All anime lists for a user
+ANILIST_LISTS=username
+
+# Specific status
+ANILIST_LISTS=username/animelist/Planning
 ```
 
-#### Advanced MDBList Options
-```bash
-# API key for authenticated requests (optional)
-MDBLIST_API_KEY=your_mdblist_api_key
+### TMDB Lists
 
-# Rate limiting
-MDBLIST_RATE_LIMIT=30
+TMDB lists are fetched over the public API; a `TMDB_KEY` is recommended for ID
+resolution.
+
+```bash
+TMDB_LISTS=https://www.themoviedb.org/list/12345
 ```
+
+### SIMKL Lists
+
+The SIMKL provider is configured but **list fetching returns empty by design**:
+the Simkl API only exposes authenticated watchlists, not custom public lists.
+
+### Collections
+
+The curated collections catalogue ships with the app and can be browsed from
+the dashboard. Point `LISTS_SYNC_COLLECTIONS_FILE` at a custom JSON catalogue
+to override it.
 
 ### Steven Lu Lists
 
@@ -339,63 +338,38 @@ TZ=Asia/Tokyo
 
 ### Performance Tuning
 
-#### Memory and CPU Settings
+#### Sync Settings
 ```bash
-# Maximum memory usage (MB)
-MAX_MEMORY_MB=1024
+# Hours between automated syncs
+SYNC_INTERVAL=24
 
-# Maximum CPU usage (%)
-MAX_CPU_PERCENT=80
+# Run syncs in-process (default: true). Set false for a read-only API.
+LISTS_SYNC_ENGINE_ENABLED=true
 
-# Worker thread count
-MAX_WORKERS=4
-
-# Selenium pool size
-SELENIUM_POOL_SIZE=2
+# Only sync automatically; false leaves syncing to the dashboard
+AUTOMATED_MODE=true
 ```
 
 #### Network Settings
 ```bash
-# HTTP timeout (seconds)
-HTTP_TIMEOUT=30
-
-# Retry attempts
-RETRY_ATTEMPTS=3
-
-# Retry delay (seconds)
-RETRY_DELAY=5
-
-# Connection pool size
-CONNECTION_POOL_SIZE=10
+# Outbound request timeouts and retries are built into the provider clients.
+# Provider HTTP calls use bounded timeouts and respect each API's rate limits.
 ```
 
 #### Database Settings
 ```bash
-# Database cache size (pages)
-DB_CACHE_SIZE=1000
-
-# Database timeout (seconds)
-DB_TIMEOUT=30
-
-# Enable WAL mode
-DB_WAL_MODE=true
-
-# Vacuum interval (hours)
-DB_VACUUM_INTERVAL=24
+# Where the SQLite database lives; the directory also holds sync control files
+LISTS_SYNC_DB=data/list_sync.db
+LISTS_SYNC_DATA_DIR=data
 ```
 
 ### Docker-Specific Settings
 ```bash
-# Docker-specific settings (automatically configured)
+# Set by the shipped image
 RUNNING_IN_DOCKER=true
-NO_SANDBOX=1
-DISPLAY=:99
-
-# Chrome settings for Docker
-CHROME_HEADLESS=true
-CHROME_NO_SANDBOX=true
-CHROME_DISABLE_GPU=true
 ```
+
+There are no browser or Selenium settings: the image does not include a browser.
 
 ## 🔐 Security Configuration
 
@@ -404,45 +378,35 @@ CHROME_DISABLE_GPU=true
 #### CORS Configuration
 ```bash
 # CORS settings for web interface
-CORS_ALLOWED_ORIGINS=http://localhost:3222,https://yourdomain.com
+CORS_ALLOWED_ORIGINS=http://localhost:4222,https://yourdomain.com
 CORS_ALLOWED_METHODS=GET,POST,PUT,DELETE,OPTIONS
 CORS_ALLOWED_HEADERS=Content-Type,Authorization,X-Requested-With
 CORS_ALLOW_CREDENTIALS=true
 ```
 
-The allowlist is empty by default. The Nuxt dashboard reaches the API through
-its same-origin `/api/**` proxy, so no origins are needed unless you call the
-API directly from another origin.
+The allowlist is empty by default. The dashboard is served by the same Go
+process as the API, so no origins are needed unless you call the API directly
+from another origin.
 
 #### API Binding and Shared Token
 ```bash
-# Bind the FastAPI backend to loopback only (default)
+# Bind the Go service to loopback only (default)
 LISTS_SYNC_HOST=127.0.0.1
 LISTS_SYNC_PORT=4222
 
 # Optional shared secret. When set, every /api/** request except
 # /api/system/health must send "Authorization: Bearer <token>".
 LISTS_SYNC_API_TOKEN=
-
-# Where the Nuxt server proxy forwards requests (server-side only)
-LISTS_SYNC_API_URL=http://127.0.0.1:4222
 ```
 
-The Nuxt server injects `LISTS_SYNC_API_TOKEN` when proxying, so the browser
-never receives it. Set `LISTS_SYNC_HOST=0.0.0.0` only when the API must be
-reachable from outside the container/host, and always pair that with a token.
+The Go service serves the API and the frontend from one origin, so the browser
+never needs a token. `LISTS_SYNC_API_TOKEN` exists for scripts and non-browser
+callers. Set `LISTS_SYNC_HOST=0.0.0.0` only when the app must be reachable from
+outside the container/host, and pair that with a token or an auth mode.
 
 #### Rate Limiting
-```bash
-# API rate limiting (requests per minute)
-API_RATE_LIMIT=1000
-
-# Sync rate limiting (syncs per hour)
-SYNC_RATE_LIMIT=10
-
-# List fetch rate limiting (fetches per minute)
-FETCH_RATE_LIMIT=60
-```
+Provider calls use each API's advertised limits. Seerr requests are serialised
+through the sync engine, so there is no separate rate-limit configuration.
 
 ### Credential Storage
 
@@ -456,9 +420,8 @@ export GOTIFY_TOKEN="your-gotify-app-token"
 
 #### Encrypted File Storage
 ```bash
-# Enable encrypted configuration storage
-ENCRYPTED_CONFIG=true
-CONFIG_PASSWORD=your-encryption-password
+# Secrets saved from the dashboard are encrypted with a key stored beside the DB
+LISTS_SYNC_ENCRYPTION_KEY_FILE=data/.encryption_key
 ```
 
 #### Docker Secrets (Advanced)
@@ -484,29 +447,15 @@ secrets:
 
 #### Firewall Configuration
 ```bash
-# Only allow necessary ports
-# 3222 - Web dashboard (internal only)
-# 4222 - API backend (internal only)
-
-# Example iptables rules
-iptables -A INPUT -p tcp --dport 3222 -s 192.168.1.0/24 -j ACCEPT
+# One port: 4222 serves the dashboard, the API and the health check
 iptables -A INPUT -p tcp --dport 4222 -s 192.168.1.0/24 -j ACCEPT
-iptables -A INPUT -p tcp --dport 3222 -j DROP
 iptables -A INPUT -p tcp --dport 4222 -j DROP
 ```
 
 #### SSL/TLS Configuration
-```bash
-# Enable HTTPS for web interface
-HTTPS_ENABLED=true
-SSL_CERT_PATH=/path/to/cert.pem
-SSL_KEY_PATH=/path/to/key.pem
-
-# API HTTPS settings
-API_HTTPS_ENABLED=true
-API_SSL_CERT_PATH=/path/to/api-cert.pem
-API_SSL_KEY_PATH=/path/to/api-key.pem
-```
+ListSync does not terminate TLS itself. Put it behind a reverse proxy that
+does, and forward the original scheme with `X-Forwarded-Proto: https` so OIDC
+cookies are marked `Secure`.
 
 ## 🌐 Network Configuration
 
@@ -518,8 +467,7 @@ API_SSL_KEY_PATH=/path/to/api-key.pem
 services:
   listsync-full:
     ports:
-      - "3222:3222"  # Web dashboard
-      - "4222:4222"  # API backend
+      - "4222:4222"  # Dashboard and API (single origin)
     networks:
       - listsync_network
 
@@ -543,21 +491,22 @@ networks:
 
 ### Port Configuration
 
-#### Change Default Ports
+#### Change Default Port
 ```yaml
 # docker-compose.yml
 services:
   listsync-full:
+    environment:
+      - LISTS_SYNC_PORT=4222
     ports:
-      - "8080:3222"  # Web dashboard on port 8080
-      - "8081:4222"  # API on port 8081
+      - "8080:4222"  # Expose the single origin on host port 8080
 ```
 
 #### Environment Variable Override
 ```bash
-# Override ports via environment
-FRONTEND_PORT=8080
-API_PORT=8081
+# Override the listen port inside the container
+LISTS_SYNC_PORT=4222
+LISTS_SYNC_HOST=0.0.0.0
 ```
 
 ### Proxy Configuration
@@ -565,11 +514,7 @@ API_PORT=8081
 #### Reverse Proxy Setup
 ```bash
 # Nginx upstream configuration
-upstream listsync_frontend {
-    server localhost:3222;
-}
-
-upstream listsync_api {
+upstream listsync {
     server localhost:4222;
 }
 
@@ -579,15 +524,10 @@ server {
     server_name listsync.example.com;
 
     location / {
-        proxy_pass http://listsync_frontend;
+        proxy_pass http://listsync;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
-    }
-
-    location /api/ {
-        proxy_pass http://listsync_api;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
     }
 }
 ```
@@ -596,75 +536,35 @@ server {
 
 ### Sync Performance Optimization
 
-#### Parallel Processing
+#### Sync Scheduling
 ```bash
-# Number of parallel workers
-MAX_WORKERS=4
+# Hours between automated syncs
+SYNC_INTERVAL=24
 
-# Parallel list processing
-PARALLEL_LISTS=true
-
-# Parallel item processing
-PARALLEL_ITEMS=true
+# Turn automated syncing off to sync only from the dashboard
+AUTOMATED_MODE=false
 ```
 
-#### Caching Configuration
+The engine processes list items through Seerr sequentially and honours each
+provider's rate limits. There are no worker-count or parallel-processing knobs.
+
+#### Caching
+Poster and avatar images are cached under `LISTS_SYNC_DATA_DIR`; manage the cache
+from the dashboard or the `/api/images/cache/*` endpoints. Provider responses
+are cached in memory per sync run only.
+
+#### Database
+The Go service owns the SQLite database and applies its schema on open. Tune the
+location, not the journal mode:
 ```bash
-# Enable response caching
-CACHE_ENABLED=true
-CACHE_TTL=3600  # 1 hour
-
-# Enable list caching
-LIST_CACHE_ENABLED=true
-LIST_CACHE_TTL=1800  # 30 minutes
-
-# Enable search result caching
-SEARCH_CACHE_ENABLED=true
-SEARCH_CACHE_TTL=900  # 15 minutes
+LISTS_SYNC_DB=data/list_sync.db
 ```
 
-#### Database Optimization
-```bash
-# Database performance settings
-DB_JOURNAL_MODE=WAL
-DB_SYNCHRONOUS=NORMAL
-DB_CACHE_SIZE=10000
-DB_TEMP_STORE=MEMORY
+### Resource Monitoring
 
-# Enable database indexing
-DB_INDEX_ENABLED=true
-
-# Database vacuum settings
-DB_AUTO_VACUUM=INCREMENTAL
-DB_VACUUM_INTERVAL=24
-```
-
-### Memory Management
-
-#### Memory Limits
-```bash
-# Maximum memory usage
-MAX_MEMORY_MB=2048
-
-# Memory cleanup interval (minutes)
-MEMORY_CLEANUP_INTERVAL=30
-
-# Garbage collection settings
-GC_THRESHOLD=1000
-GC_FREQUENCY=5
-```
-
-#### Resource Monitoring
-```bash
-# Enable resource monitoring
-RESOURCE_MONITORING=true
-
-# Memory warning threshold (%)
-MEMORY_WARNING_THRESHOLD=80
-
-# CPU warning threshold (%)
-CPU_WARNING_THRESHOLD=80
-```
+Runtime health is exposed at `GET /api/system/health` and in the container
+healthcheck. Process logs are the Go service's structured log stream
+(`docker compose logs -f`).
 
 ## 📝 Configuration Examples
 
@@ -685,7 +585,8 @@ TRAKT_SPECIAL_LISTS=trending:movies,popular:shows
 TRAKT_SPECIAL_ITEMS_LIMIT=25
 
 # Personal lists
-LETTERBOXD_LISTS=yourusername/watchlist
+IMDB_LISTS=ur987654321
+ANILIST_LISTS=yourusername
 
 # Timezone
 TZ=America/New_York
@@ -708,8 +609,8 @@ IMDB_LISTS=top,boxoffice,moviemeter,ls123456789,ur987654321
 TRAKT_LISTS=123456,789012
 TRAKT_SPECIAL_LISTS=trending:movies,popular:movies,trending:shows,popular:shows,anticipated:movies
 TRAKT_SPECIAL_ITEMS_LIMIT=100
-LETTERBOXD_LISTS=username/watchlist,username/favorites,friend/recommendations
-MDBLIST_LISTS=curator/best-movies,another/sci-fi-collection
+ANILIST_LISTS=username
+TMDB_LISTS=https://www.themoviedb.org/list/12345
 STEVENLU_LISTS=stevenlu
 
 # Notifications
@@ -717,15 +618,9 @@ GOTIFY_URL=https://gotify.example.com
 GOTIFY_TOKEN=your_gotify_app_token
 TZ=Europe/London
 
-# Performance tuning
-MAX_WORKERS=8
-CACHE_ENABLED=true
-PARALLEL_LISTS=true
-
-# Custom domains
-FRONTEND_DOMAIN=https://listsync.yourdomain.com
-BACKEND_DOMAIN=https://listsync-api.yourdomain.com
-NEXT_PUBLIC_API_URL=https://listsync-api.yourdomain.com/api
+# Engine and auth
+LISTS_SYNC_ENGINE_ENABLED=true
+LISTS_SYNC_AUTH_MODE=off
 CORS_ALLOWED_ORIGINS=https://listsync.yourdomain.com
 ```
 
@@ -746,37 +641,21 @@ IMDB_LISTS=top,boxoffice,moviemeter,tvmeter,ls123456789,ls987654321,ur111222333
 TRAKT_LISTS=123456,789012,345678,901234
 TRAKT_SPECIAL_LISTS=trending:movies,trending:shows,popular:movies,popular:shows,anticipated:movies,anticipated:shows
 TRAKT_SPECIAL_ITEMS_LIMIT=200
-LETTERBOXD_LISTS=curator1/watchlist,curator2/favorites,curator3/recommendations
-MDBLIST_LISTS=company/featured,company/trending,company/classics
+ANILIST_LISTS=username1,username2
+TMDB_LISTS=https://www.themoviedb.org/list/12345
 STEVENLU_LISTS=stevenlu
 
 # Advanced notifications
 GOTIFY_URL=https://gotify.example.com
 GOTIFY_TOKEN=your_gotify_app_token
-EMAIL_NOTIFICATIONS=true
-SMTP_SERVER=smtp.company.com
-SMTP_USERNAME=listsync@company.com
-SMTP_PASSWORD=email_password
-SMTP_TO=admin@company.com
 
 # Security
-HTTPS_ENABLED=true
-SSL_CERT_PATH=/etc/ssl/certs/listsync.crt
-SSL_KEY_PATH=/etc/ssl/private/listsync.key
+LISTS_SYNC_AUTH_MODE=forward
+LISTS_SYNC_TRUSTED_PROXIES=172.16.0.0/12
 CORS_ALLOWED_ORIGINS=https://listsync.company.com
 
-# Performance
-MAX_WORKERS=16
-CACHE_ENABLED=true
-PARALLEL_LISTS=true
-PARALLEL_ITEMS=true
-DB_CACHE_SIZE=50000
-MEMORY_CLEANUP_INTERVAL=15
-
-# Monitoring
-RESOURCE_MONITORING=true
-MEMORY_WARNING_THRESHOLD=70
-CPU_WARNING_THRESHOLD=70
+# Engine
+LISTS_SYNC_ENGINE_ENABLED=true
 ```
 
 ### Testing/Development Setup
@@ -794,14 +673,9 @@ IMDB_LISTS=top
 TRAKT_SPECIAL_LISTS=trending:movies
 TRAKT_SPECIAL_ITEMS_LIMIT=10
 
-# Debug settings
-DEBUG=true
-LOG_LEVEL=DEBUG
-VERBOSE_LOGGING=true
-
-# Development ports
-FRONTEND_PORT=3222
-API_PORT=4222
+# Run the service beside a Nuxt dev server
+LISTS_SYNC_ENGINE_ENABLED=false
+LISTS_SYNC_PORT=4222
 ```
 
 ## 🔧 Troubleshooting Configuration
@@ -858,16 +732,19 @@ curl -I https://www.imdb.com/list/ls123456789
 docker exec listsync-full curl http://overseerr:5055/api/v1/status
 ```
 
-#### Configuration Testing Tools
+#### Configuration Testing
 ```bash
-# Test configuration without starting services
-python -m list_sync --validate-config
+# Verify the service is up and the database opens
+curl -s http://localhost:4222/api/system/health
 
-# Test specific provider
-python -m list_sync --test-provider imdb --list-id top
+# Inspect the effective setup state
+curl -s http://localhost:4222/api/setup/status
 
-# Test Seerr connection
-python -m list_sync --test-overseerr
+# Test Docker networking to Seerr
+docker exec listsync-full curl http://overseerr:5055/api/v1/status
+
+# Follow the Go service log
+docker compose logs -f
 ```
 
 ### Environment File Management
@@ -895,8 +772,7 @@ AUTOMATED_MODE=true
 IMDB_LISTS=top,ls123456789
 TRAKT_LISTS=123456,789012
 TRAKT_SPECIAL_LISTS=trending:movies,popular:shows
-LETTERBOXD_LISTS=username/watchlist
-MDBLIST_LISTS=username/collection
+ANILIST_LISTS=username
 STEVENLU_LISTS=stevenlu
 
 # Notifications
@@ -904,8 +780,7 @@ GOTIFY_URL=https://gotify.example.com
 GOTIFY_TOKEN=your_gotify_app_token
 
 # Advanced settings
-MAX_WORKERS=4
-CACHE_ENABLED=true
+LISTS_SYNC_ENGINE_ENABLED=true
 TZ=UTC
 ```
 

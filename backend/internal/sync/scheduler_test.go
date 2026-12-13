@@ -1,11 +1,15 @@
 package sync
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -336,5 +340,140 @@ func TestParsePauseFormats(t *testing.T) {
 	}
 	if _, err := parsePause("not a time"); err == nil {
 		t.Fatalf("parsePause accepted garbage")
+	}
+}
+
+// freshOptionsHarness is runOptionsHarness plus a FreshRunOptions hook.
+func freshOptionsHarness(t *testing.T, run RunOptions, fresh func(context.Context) (RunOptions, error)) (*fakeSessionStore, *fakeFetch, *fakeMedia, *Scheduler, string) {
+	t.Helper()
+	dir := t.TempDir()
+	st := newFakeSessionStore()
+	fetch := newFakeFetch()
+	media := &fakeMedia{
+		byIDFn: func(context.Context, int, string) (*seerr.MediaMatch, error) {
+			return match(10, "tv"), nil
+		},
+	}
+	sessions := NewSessions(st, newProcessor(media, &fakeMetadata{}, newFakeStore()), fetch.fetch, NoopNotifier{}, testLogger())
+	sessions.heartbeatInterval = time.Hour
+	scheduler := NewScheduler(sessions, st, SchedulerOptions{
+		Interval:        time.Hour,
+		DataDir:         dir,
+		Logger:          testLogger(),
+		RunOptions:      run,
+		FreshRunOptions: fresh,
+	})
+	return st, fetch, media, scheduler, dir
+}
+
+func TestFreshRunOptionsReachSecondFullRun(t *testing.T) {
+	var calls atomic.Int32
+	st, fetch, media, scheduler, _ := freshOptionsHarness(t,
+		RunOptions{Is4K: false, DefaultUserID: "1"},
+		func(context.Context) (RunOptions, error) {
+			if calls.Add(1) == 1 {
+				return RunOptions{Is4K: false, DefaultUserID: "1"}, nil
+			}
+			return RunOptions{Is4K: true, DefaultUserID: "7"}, nil
+		},
+	)
+	fetch.items["imdb:a"] = []Item{tvItemWithID("A")}
+	scheduler.sessions.SetListSource(fakeListSource{lists: []ListRef{{ListType: "imdb", ListID: "a"}}})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- scheduler.Run(ctx) }()
+
+	waitFor(t, "initial full sync", func() bool { return st.startCount() >= 1 })
+	scheduler.Trigger()
+	waitFor(t, "second full sync", func() bool { return st.startCount() >= 2 })
+	cancel()
+	<-done
+
+	first, second := media.tvCalls[0], media.tvCalls[1]
+	if first.Is4K || first.UserID != "1" {
+		t.Errorf("first run = %+v, want the first fresh options", first)
+	}
+	if !second.Is4K || second.UserID != "7" {
+		t.Errorf("second run = %+v, want the changed fresh options without a restart", second)
+	}
+}
+
+func TestFreshRunOptionsReachEachQueuedSingleRun(t *testing.T) {
+	var calls atomic.Int32
+	_, fetch, media, scheduler, dir := freshOptionsHarness(t,
+		RunOptions{Is4K: false, DefaultUserID: "1"},
+		func(context.Context) (RunOptions, error) {
+			if calls.Add(1) == 1 {
+				return RunOptions{Is4K: false, DefaultUserID: "1"}, nil
+			}
+			return RunOptions{Is4K: true, DefaultUserID: "7"}, nil
+		},
+	)
+	fetch.items["imdb:a"] = []Item{tvItemWithID("A")}
+	fetch.items["imdb:b"] = []Item{tvItemWithID("B")}
+
+	writeJSONFile(t, filepath.Join(dir, "sync_requests", "single_sync_20240101_000001_aaaaaaaa.json"),
+		map[string]any{"list_type": "imdb", "list_id": "a"})
+	writeJSONFile(t, filepath.Join(dir, "sync_requests", "single_sync_20240101_000002_bbbbbbbb.json"),
+		map[string]any{"list_type": "imdb", "list_id": "b"})
+
+	if err := scheduler.runOnce(context.Background(), false); err != nil {
+		t.Fatalf("runOnce: %v", err)
+	}
+	if len(media.tvCalls) != 2 {
+		t.Fatalf("tv calls = %+v, want two queued runs", media.tvCalls)
+	}
+	if media.tvCalls[0].Is4K || media.tvCalls[0].UserID != "1" {
+		t.Errorf("first queued = %+v", media.tvCalls[0])
+	}
+	if !media.tvCalls[1].Is4K || media.tvCalls[1].UserID != "7" {
+		t.Errorf("second queued = %+v, want the changed fresh options", media.tvCalls[1])
+	}
+}
+
+func TestFreshRunOptionsErrorFallsBackAndKeepsLooping(t *testing.T) {
+	var buffer bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&buffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+	dir := t.TempDir()
+	st := newFakeSessionStore()
+	fetch := newFakeFetch()
+	media := &fakeMedia{
+		byIDFn: func(context.Context, int, string) (*seerr.MediaMatch, error) {
+			return match(10, "tv"), nil
+		},
+	}
+	sessions := NewSessions(st, newProcessor(media, &fakeMetadata{}, newFakeStore()), fetch.fetch, NoopNotifier{}, logger)
+	sessions.heartbeatInterval = time.Hour
+	scheduler := NewScheduler(sessions, st, SchedulerOptions{
+		Interval:   time.Hour,
+		DataDir:    dir,
+		Logger:     logger,
+		RunOptions: RunOptions{Is4K: true, DefaultUserID: "9"},
+		FreshRunOptions: func(context.Context) (RunOptions, error) {
+			return RunOptions{}, errors.New("settings unavailable")
+		},
+	})
+	fetch.items["imdb:a"] = []Item{tvItemWithID("A")}
+	sessions.SetListSource(fakeListSource{lists: []ListRef{{ListType: "imdb", ListID: "a"}}})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- scheduler.Run(ctx) }()
+
+	waitFor(t, "initial full sync with the static fallback", func() bool { return st.startCount() >= 1 })
+	scheduler.Trigger()
+	waitFor(t, "a second run after the fresh-options error", func() bool { return st.startCount() >= 2 })
+	cancel()
+	<-done
+
+	for _, call := range media.tvCalls[:2] {
+		if !call.Is4K || call.UserID != "9" {
+			t.Errorf("request = %+v, want the static RunOptions fallback", call)
+		}
+	}
+	if !strings.Contains(buffer.String(), "using static defaults") {
+		t.Errorf("log = %q, want the fallback warning", buffer.String())
 	}
 }

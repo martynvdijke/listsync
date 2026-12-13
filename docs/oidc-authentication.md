@@ -83,10 +83,9 @@ No NPM change is required. Keep the existing Authelia forward-auth includes on
 the ListSync proxy host. ListSync trusts `Remote-Email` only when the proxy
 injects it.
 
-The ListSync container should not publish ports 3222 or 4222 directly. If it
-does, clients that can reach those ports can bypass NPM and spoof the
-`Remote-Email` header. Keep the app on the internal Docker network and expose it
-through NPM.
+The ListSync container should not publish port 4222 directly. If it does,
+clients that can reach that port can bypass NPM and spoof the `Remote-Email`
+header. Keep the app on the internal Docker network and expose it through NPM.
 
 ## Signing out
 

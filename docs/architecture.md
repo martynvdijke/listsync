@@ -22,42 +22,33 @@ This comprehensive architecture guide covers the technical design, system compon
 ```mermaid
 graph TB
     subgraph "ListSync Application"
-        CoreSync[Core Sync Service<br/>Python]
-        API[FastAPI Backend<br/>Port 4222]
-        Frontend[Nuxt 3 Frontend<br/>Vue 3<br/>Port 3222]
+        App[Go Service<br/>Port 4222<br/>API + embedded frontend + sync engine]
         DB[(SQLite<br/>Database)]
         Gotify[Gotify<br/>Notifications]
-        Selenium[Chrome/WebDriver<br/>Selenium]
-        
-        CoreSync --> DB
-        CoreSync --> Selenium
-        API --> DB
-        API --> CoreSync
-        Frontend --> API
-        CoreSync --> Gotify
+
+        App --> DB
+        App --> Gotify
     end
-    
+
     subgraph "External Services"
         IMDb[IMDb Lists]
         Trakt[Trakt Lists]
-        Letterboxd[Letterboxd Lists]
-        MDBList[MDBList]
+        AniList[AniList]
+        TMDB[TMDB]
         StevenLu[Steven Lu Lists]
         Seerr[Seerr]
         GotifyServer[Gotify Server]
     end
-    
-    Selenium --> IMDb
-    Selenium --> Trakt
-    Selenium --> Letterboxd
-    Selenium --> MDBList
-    CoreSync --> StevenLu
-    CoreSync --> Seerr
+
+    App --> IMDb
+    App --> Trakt
+    App --> AniList
+    App --> TMDB
+    App --> StevenLu
+    App --> Seerr
     Gotify --> GotifyServer
-    
-    style Frontend fill:#42b883
-    style API fill:#009688
-    style CoreSync fill:#3776ab
+
+    style App fill:#009688
     style DB fill:#003b57
 ```
 
@@ -65,13 +56,13 @@ graph TB
 
 | Aspect | Description |
 |--------|-------------|
-| **Architecture Pattern** | Microservices with shared database |
-| **Communication** | REST API, WebSocket, File-based |
-| **Data Storage** | SQLite with WAL mode |
-| **Deployment** | Docker containerized |
-| **Scalability** | Horizontal scaling via multiple instances |
+| **Architecture Pattern** | Single Go service with embedded static frontend |
+| **Communication** | HTTP on one origin (4222), JSON API |
+| **Data Storage** | SQLite, schema owned by the Go service |
+| **Deployment** | One container running one process |
+| **Scalability** | Multiple independent instances with separate data volumes |
 | **Reliability** | Fault-tolerant with retry mechanisms |
-| **Security** | Local data storage, encrypted credentials |
+| **Security** | Local data storage, encrypted credentials, optional OIDC |
 
 ## 🔧 Core Components
 
@@ -79,58 +70,54 @@ graph TB
 
 ```mermaid
 graph TB
-    subgraph "Frontend Layer"
-        Nuxt[Nuxt 3 Application]
+    subgraph "Browser Layer"
+        Nuxt[Nuxt 3 static application]
         Vue[Vue 3 Components]
         Tailwind[Tailwind CSS]
         Pinia[Pinia State Management]
     end
-    
-    subgraph "API Layer"
-        FastAPI[FastAPI Backend]
+
+    subgraph "Go Service"
+        HTTP[net/http Server<br/>API + embedded UI]
         Routes[API Routes]
-        Middleware[Middleware Stack]
+        Middleware[Auth and CORS Middleware]
         Validation[Request Validation]
     end
-    
+
     subgraph "Core Layer"
         SyncEngine[Sync Engine]
-        Providers[Provider System]
+        Providers[Provider Registry]
         OverseerrClient[Seerr Client]
         NotificationService[Notification Service]
     end
-    
+
     subgraph "Data Layer"
         SQLite[(SQLite Database)]
         Cache[Memory Cache]
-        Logs[Log Files]
+        Logs[Structured Logs]
     end
-    
+
     subgraph "External Layer"
-        Selenium[Selenium WebDriver]
-        Chrome[Chrome Browser]
-        ExternalAPIs[External APIs]
+        ExternalAPIs[External HTTP APIs]
     end
-    
-    Nuxt --> FastAPI
+
+    Nuxt --> HTTP
     Vue --> Pinia
-    FastAPI --> SyncEngine
+    HTTP --> SyncEngine
     SyncEngine --> Providers
     SyncEngine --> OverseerrClient
     SyncEngine --> SQLite
-    Providers --> Selenium
-    Selenium --> Chrome
     Providers --> ExternalAPIs
-    
+
     style Nuxt fill:#42b883
-    style FastAPI fill:#009688
+    style HTTP fill:#009688
     style SyncEngine fill:#3776ab
     style SQLite fill:#003b57
 ```
 
-### 1. Core Sync Service
+### 1. Sync Engine
 
-**Purpose**: Central orchestration service that manages the entire sync process.
+**Purpose**: Central orchestration that manages the entire sync process in-process.
 
 **Key Responsibilities**:
 - List fetching and processing
@@ -140,29 +127,25 @@ graph TB
 - Error handling and retry logic
 
 **Architecture**:
-```python
-class SyncEngine:
-    def __init__(self):
-        self.providers = ProviderRegistry()
-        self.overseerr = OverseerrClient()
-        self.database = DatabaseManager()
-        self.notifications = NotificationService()
-    
-    async def sync_all_lists(self):
-        """Orchestrate complete sync process"""
-        lists = self.database.get_active_lists()
-        for list_config in lists:
-            await self.sync_single_list(list_config)
-    
-    async def sync_single_list(self, list_config):
-        """Sync individual list"""
-        provider = self.providers.get(list_config.type)
-        items = await provider.fetch_items(list_config.id)
-        await self.process_items(items, list_config)
+```go
+type Engine struct {
+    providers   *provider.Registry
+    overseerr   *seerr.Client
+    store       *store.Store
+    notifier    *notify.Service
+}
+
+func (e *Engine) Run(ctx context.Context, list store.List) error {
+    items, err := e.providers.Fetch(ctx, list.Type, list.ID)
+    if err != nil {
+        return err
+    }
+    return e.processItems(ctx, items, list)
+}
 ```
 
 **Key Features**:
-- **Parallel Processing**: Multiple lists processed concurrently
+- **Concurrent Fetching**: Bounded concurrency across lists and items
 - **Error Recovery**: Automatic retry with exponential backoff
 - **Progress Tracking**: Real-time sync progress monitoring
 - **Resource Management**: Memory and CPU optimization
@@ -176,105 +159,94 @@ class SyncEngine:
 graph TD
     ProviderInterface[Provider Interface] --> IMDBProvider[IMDb Provider]
     ProviderInterface --> TraktProvider[Trakt Provider]
-    ProviderInterface --> LetterboxdProvider[Letterboxd Provider]
-    ProviderInterface --> MDBListProvider[MDBList Provider]
+    ProviderInterface --> AniListProvider[AniList Provider]
+    ProviderInterface --> TMDBProvider[TMDB Provider]
+    ProviderInterface --> SIMKLProvider[SIMKL Provider]
     ProviderInterface --> StevenLuProvider[Steven Lu Provider]
-    
-    IMDBProvider --> SeleniumDriver[Selenium WebDriver]
-    TraktProvider --> HTTPClient[HTTP Client]
-    LetterboxdProvider --> SeleniumDriver
-    MDBListProvider --> SeleniumDriver
+    ProviderInterface --> CollectionsProvider[Collections Provider]
+
+    IMDBProvider --> HTTPClient[HTTP Client]
+    TraktProvider --> HTTPClient
+    AniListProvider --> HTTPClient
+    TMDBProvider --> HTTPClient
+    SIMKLProvider --> HTTPClient
     StevenLuProvider --> HTTPClient
-    
+    CollectionsProvider --> Catalogue[(Bundled JSON catalogue)]
+
     style ProviderInterface fill:#4CAF50
-    style SeleniumDriver fill:#FF9800
     style HTTPClient fill:#2196F3
 ```
 
 **Provider Interface**:
-```python
-from abc import ABC, abstractmethod
-from typing import List, Dict, Any
-
-class ListProvider(ABC):
-    @abstractmethod
-    async def fetch_items(self, list_id: str) -> List[Dict[str, Any]]:
-        """Fetch media items from list source"""
-        pass
-    
-    @abstractmethod
-    def validate_list_id(self, list_id: str) -> bool:
-        """Validate list ID format"""
-        pass
-    
-    @abstractmethod
-    def get_provider_name(self) -> str:
-        """Get human-readable provider name"""
-        pass
+```go
+type Provider interface {
+    // Fetch returns the media items in one list.
+    Fetch(ctx context.Context, listID string) ([]sync.Item, error)
+}
 ```
 
 **Provider Types**:
 
-| Provider | Method | Technology | Rate Limits |
-|----------|--------|------------|-------------|
-| **IMDb** | Web Scraping | Selenium + Chrome | Respectful delays |
-| **Trakt** | API + Scraping | HTTP + Selenium | 1000 req/hour |
-| **Letterboxd** | Web Scraping | Selenium + Chrome | Respectful delays |
-| **MDBList** | Web Scraping | Selenium + Chrome | Respectful delays |
+| Provider | Method | Technology | Notes |
+|----------|--------|------------|-------|
+| **IMDb** | HTTP/JSON | net/http | Charts and lists, no browser |
+| **Trakt** | API | HTTP Client | Regular lists and special shortcuts |
+| **AniList** | GraphQL | HTTP Client | Anime lists |
+| **TMDB** | API | HTTP Client | TMDB lists |
+| **SIMKL** | API | HTTP Client | List fetch returns empty by design |
 | **Steven Lu** | API | HTTP Client | No limits |
+| **Collections** | Local | Bundled catalogue | No network |
 
-### 3. FastAPI Backend
+Letterboxd, MDBList and TVDB lists are no longer supported: they require
+browser automation, which the service does not ship.
 
-**Purpose**: RESTful API service providing system control and data access.
+### 3. Go API Server
+
+**Purpose**: HTTP service providing system control, data access and the embedded dashboard.
 
 **API Architecture**:
 ```mermaid
 graph TB
-    Client[API Client] --> Router[API Router]
-    
+    Client[Browser or API Client] --> Router[net/http Router]
+
     Router --> SystemEndpoints[System Endpoints<br/>/api/system/*]
     Router --> ListEndpoints[List Endpoints<br/>/api/lists/*]
     Router --> SyncEndpoints[Sync Endpoints<br/>/api/sync/*]
-    Router --> AnalyticsEndpoints[Analytics Endpoints<br/>/api/analytics/*]
+    Router --> StatsEndpoints[Stats Endpoints<br/>/api/stats/*]
     Router --> ConfigEndpoints[Config Endpoints<br/>/api/config/*]
-    
-    SystemEndpoints --> SystemService[System Service]
-    ListEndpoints --> ListService[List Service]
-    SyncEndpoints --> SyncService[Sync Service]
-    AnalyticsEndpoints --> AnalyticsService[Analytics Service]
-    ConfigEndpoints --> ConfigService[Config Service]
-    
-    SystemService --> Database[(Database)]
-    ListService --> Database
-    SyncService --> CoreSync[Core Sync Engine]
-    AnalyticsService --> Database
-    ConfigService --> Database
-    
+    Router --> WebUI[Embedded static frontend]
+
+    SystemEndpoints --> Store[(Store)]
+    ListEndpoints --> Store
+    SyncEndpoints --> SyncEngine[Sync Engine]
+    StatsEndpoints --> Store
+    ConfigEndpoints --> Store
+
     style Router fill:#4CAF50
-    style Database fill:#FF9800
-    style CoreSync fill:#2196F3
+    style Store fill:#FF9800
+    style SyncEngine fill:#2196F3
 ```
 
 **API Features**:
 - **RESTful Design**: Standard HTTP methods and status codes
-- **Request Validation**: Pydantic models for input validation
-- **Error Handling**: Comprehensive error responses
-- **Documentation**: Auto-generated OpenAPI/Swagger docs
-- **Rate Limiting**: Configurable request rate limits
-- **CORS Support**: Cross-origin resource sharing
+- **Request Validation**: Typed decoding and validation
+- **Error Handling**: Consistent JSON error responses
+- **Public Routes**: `/api/system/health` and `/api/config/public`
+- **Auth**: optional bearer token, forward-auth headers, native OIDC
+- **CORS Support**: Opt-in cross-origin resource sharing
 
 **Key Endpoints**:
-```python
+```text
 # System endpoints
 GET /api/system/health
-GET /api/system/status
-GET /api/system/time
+GET /api/system/database/test
+GET /api/config/public
 
 # List management
 GET /api/lists
 POST /api/lists
-PUT /api/lists/{id}
-DELETE /api/lists/{id}
+PATCH /api/lists/{type}/{id}/user
+DELETE /api/lists/{type}/{id}
 
 # Sync operations
 POST /api/sync/trigger
@@ -282,9 +254,8 @@ GET /api/sync/status
 POST /api/sync/single
 
 # Analytics
-GET /api/analytics/overview
-GET /api/analytics/media-additions
-GET /api/analytics/source-distribution
+GET /api/stats/sync
+GET /api/sync-history
 ```
 
 ### 4. Nuxt 3 Frontend
@@ -296,37 +267,37 @@ GET /api/analytics/source-distribution
 graph TB
     User[User] --> Browser[Browser]
     Browser --> NuxtApp[Nuxt 3 App]
-    
+
     NuxtApp --> Pages[Pages]
     NuxtApp --> Components[Components]
     NuxtApp --> Composables[Composables]
     NuxtApp --> Stores[Pinia Stores]
     NuxtApp --> Services[API Services]
-    
+
     Pages --> Dashboard[Dashboard]
     Pages --> Lists[Lists Management]
     Pages --> Sync[Sync Operations]
     Pages --> History[Sync History]
     Pages --> Settings[Settings]
-    
+
     Components --> UI[UI Components]
     Components --> Features[Feature Components]
     Components --> Layout[Layout Components]
-    
+
     Composables --> API[API Composable]
     Composables --> Realtime[Realtime Composable]
     Composables --> Theme[Theme Composable]
-    
+
     Stores --> ListsStore[Lists Store]
     Stores --> SyncStore[Sync Store]
     Stores --> UIStore[UI Store]
-    
+
     Services --> APIClient[API Client]
     Services --> WebSocket[WebSocket Client]
-    
-    APIClient --> FastAPI[FastAPI Backend]
-    WebSocket --> FastAPI
-    
+
+    APIClient --> GoAPI[Go API on 4222]
+    WebSocket --> GoAPI
+
     style NuxtApp fill:#42b883
     style Pages fill:#4CAF50
     style Components fill:#2196F3
@@ -363,7 +334,7 @@ erDiagram
         datetime created_at
         datetime updated_at
     }
-    
+
     SYNCED_ITEMS {
         int id PK
         string title
@@ -376,7 +347,7 @@ erDiagram
         datetime last_synced
         string error_message
     }
-    
+
     SYNC_HISTORY {
         int id PK
         datetime sync_started
@@ -387,22 +358,22 @@ erDiagram
         int items_errored
         string sync_mode
     }
-    
+
     SYNC_INTERVAL {
         int id PK
         float interval_hours
         datetime updated_at
     }
-    
+
     LISTS ||--o{ SYNCED_ITEMS : "has many"
     SYNC_HISTORY ||--o{ SYNCED_ITEMS : "tracks"
 ```
 
 **Database Features**:
 - **ACID Compliance**: Reliable transactions
-- **WAL Mode**: Better concurrency and performance
+- **Single writer**: the Go service owns all database access
 - **Indexing**: Optimized queries with proper indexes
-- **Migrations**: Automatic schema updates
+- **Migrations**: Applied idempotently when the store opens
 - **Backup**: Regular backup and recovery
 
 ## 🔄 Data Flow Architecture
@@ -418,31 +389,31 @@ sequenceDiagram
     participant Providers
     participant Seerr
     participant Database
-    
+
     User->>Frontend: Trigger Sync
     Frontend->>API: POST /api/sync/trigger
     API->>SyncEngine: Start Sync Process
-    
+
     SyncEngine->>Database: Get Active Lists
     Database-->>SyncEngine: Return Lists
-    
+
     loop For Each List
         SyncEngine->>Providers: Fetch Items
         Providers-->>SyncEngine: Return Items
-        
+
         loop For Each Item
             SyncEngine->>Seerr: Check Item Status
             Seerr-->>SyncEngine: Return Status
-            
+
             alt Item Not Available
                 SyncEngine->>Seerr: Request Item
                 Seerr-->>SyncEngine: Confirmation
             end
-            
+
             SyncEngine->>Database: Save Item Status
         end
     end
-    
+
     SyncEngine->>Database: Update Sync History
     SyncEngine->>API: Sync Complete
     API->>Frontend: Status Update
@@ -455,19 +426,19 @@ sequenceDiagram
 flowchart LR
     A[Fetch Media from Lists] --> B[IMDb Provider]
     A --> C[Trakt Provider]
-    A --> D[Letterboxd Provider]
-    A --> E[MDBList Provider]
+    A --> D[AniList Provider]
+    A --> E[TMDB Provider]
     A --> F[Steven Lu Provider]
-    
+
     B --> G[Collect All Media]
     C --> G
     D --> G
     E --> G
     F --> G
-    
+
     G --> H[Deduplicate by IMDb ID]
     H --> I[Return Unique Media]
-    
+
     style A fill:#4CAF50
     style G fill:#FF9800
     style I fill:#2196F3
@@ -483,21 +454,21 @@ flowchart TD
     C -->|No| E{Already Requested?}
     E -->|Yes| F[Mark as Requested]
     E -->|No| G{Media Type?}
-    
+
     G -->|Movie| H[Request Movie]
     G -->|TV| I[Get Season Count]
     I --> J[Request All Seasons]
-    
+
     H --> K[Track Result]
     J --> K
     D --> K
     F --> K
-    
+
     K --> L[Save to Database]
     L --> M{More Items?}
     M -->|Yes| B
     M -->|No| N[Sync Complete]
-    
+
     style D fill:#4CAF50
     style F fill:#FF9800
     style H fill:#2196F3
@@ -513,38 +484,26 @@ flowchart TD
 graph TB
     subgraph Container["ListSync Docker Container"]
         Supervisor[Supervisor Process Manager]
-        Xvfb[Xvfb Display :99]
-        
+
         subgraph Services["Services"]
-            CoreSync[Core Sync Service<br/>Python]
-            FastAPI[FastAPI Backend<br/>:4222]
-            Nuxt[Nuxt 3 Frontend<br/>:3222]
+            App[Go Service<br/>:4222<br/>API + embedded frontend + sync engine]
         end
-        
+
         subgraph Resources["Resources"]
-            Chrome[Chrome WebDriver]
             SQLite[(SQLite Database<br/>/data)]
         end
-        
-        Supervisor --> CoreSync
-        Supervisor --> FastAPI
-        Supervisor --> Nuxt
-        Supervisor --> Xvfb
-        
-        CoreSync --> SQLite
-        CoreSync --> Chrome
-        FastAPI --> SQLite
-        Chrome --> Xvfb
+
+        Supervisor --> App
+        App --> SQLite
     end
-    
+
     subgraph Volumes["Volume Mounts"]
         DataVol[./data:/usr/src/app/data]
         EnvVol[./.env:/usr/src/app/.env]
-        LogVol[./logs:/var/log/supervisor]
     end
-    
+
     SQLite -.-> DataVol
-    
+
     style Container fill:#e3f2fd
     style Services fill:#bbdefb
     style Resources fill:#90caf9
@@ -553,50 +512,34 @@ graph TB
 
 ### Multi-Instance Deployment
 
+Each instance owns its own data volume; do not load-balance instances over a
+shared database.
+
 ```mermaid
 graph TB
-    subgraph "Load Balancer"
-        LB[Nginx/HAProxy]
-    end
-    
     subgraph "Instance 1"
         Container1[ListSync Container]
         Data1[Data Volume 1]
+        Overseerr1[Seerr Instance 1]
     end
-    
+
     subgraph "Instance 2"
         Container2[ListSync Container]
         Data2[Data Volume 2]
+        Overseerr2[Seerr Instance 2]
     end
-    
+
     subgraph "Instance 3"
         Container3[ListSync Container]
         Data3[Data Volume 3]
     end
-    
-    subgraph "Shared Services"
-        Overseerr1[Seerr Instance 1]
-        Overseerr2[Seerr Instance 2]
-        Monitoring[Monitoring Stack]
-    end
-    
-    LB --> Container1
-    LB --> Container2
-    LB --> Container3
-    
-    Container1 --> Overseerr1
-    Container2 --> Overseerr2
-    Container3 --> Overseerr1
-    
+
     Container1 --> Data1
+    Container1 --> Overseerr1
     Container2 --> Data2
+    Container2 --> Overseerr2
     Container3 --> Data3
-    
-    Container1 --> Monitoring
-    Container2 --> Monitoring
-    Container3 --> Monitoring
-    
-    style LB fill:#4CAF50
+
     style Container1 fill:#2196F3
     style Container2 fill:#2196F3
     style Container3 fill:#2196F3
@@ -608,64 +551,35 @@ graph TB
 graph TB
     subgraph "External Layer"
         Internet[Internet]
-        CDN[CDN/CloudFlare]
     end
-    
-    subgraph "Load Balancer Layer"
-        LB[Load Balancer<br/>Nginx/HAProxy]
-        SSL[SSL Termination]
+
+    subgraph "Proxy Layer"
+        Proxy[Reverse Proxy<br/>TLS termination]
     end
-    
+
     subgraph "Application Layer"
-        App1[ListSync Instance 1]
-        App2[ListSync Instance 2]
-        App3[ListSync Instance 3]
+        App[Go Service<br/>:4222]
     end
-    
+
     subgraph "Data Layer"
-        DB[(Database<br/>PostgreSQL/MySQL)]
-        Cache[(Cache<br/>Redis)]
-        Storage[File Storage<br/>NFS/S3]
+        DB[(SQLite Database<br/>./data volume)]
+        Storage[Image Cache<br/>./data volume]
     end
-    
-    subgraph "Monitoring Layer"
-        Prometheus[Prometheus]
-        Grafana[Grafana]
-        ELK[ELK Stack]
+
+    subgraph "External Services"
+        Seerr[Seerr]
+        Providers[List Providers]
     end
-    
-    Internet --> CDN
-    CDN --> LB
-    LB --> SSL
-    SSL --> App1
-    SSL --> App2
-    SSL --> App3
-    
-    App1 --> DB
-    App2 --> DB
-    App3 --> DB
-    
-    App1 --> Cache
-    App2 --> Cache
-    App3 --> Cache
-    
-    App1 --> Storage
-    App2 --> Storage
-    App3 --> Storage
-    
-    App1 --> Prometheus
-    App2 --> Prometheus
-    App3 --> Prometheus
-    
-    Prometheus --> Grafana
-    App1 --> ELK
-    App2 --> ELK
-    App3 --> ELK
-    
-    style LB fill:#4CAF50
-    style App1 fill:#2196F3
-    style App2 fill:#2196F3
-    style App3 fill:#2196F3
+
+    Internet --> Proxy
+    Proxy --> App
+    App --> DB
+    App --> Storage
+    App --> Seerr
+    App --> Providers
+
+    style Proxy fill:#4CAF50
+    style App fill:#2196F3
     style DB fill:#FF9800
 ```
 
@@ -680,26 +594,26 @@ graph TB
         VPN[VPN Access]
         DDoS[DDoS Protection]
     end
-    
+
     subgraph "Application Security"
         HTTPS[HTTPS/TLS]
         CORS[CORS Policy]
         Auth[Authentication]
         Validation[Input Validation]
     end
-    
+
     subgraph "Data Security"
         Encryption[Data Encryption]
         Backup[Secure Backups]
         Access[Access Control]
     end
-    
+
     subgraph "Container Security"
         Images[Secure Images]
         Secrets[Secret Management]
         Scanning[Vulnerability Scanning]
     end
-    
+
     Firewall --> HTTPS
     VPN --> Auth
     DDoS --> CORS
@@ -709,7 +623,7 @@ graph TB
     Validation --> Images
     Encryption --> Secrets
     Backup --> Scanning
-    
+
     style Firewall fill:#f44336
     style HTTPS fill:#4CAF50
     style Encryption fill:#FF9800
@@ -725,9 +639,9 @@ graph TB
 | **Network** | DDoS | CloudFlare/AWS Shield |
 | **Application** | HTTPS | Let's Encrypt/SSL certificates |
 | **Application** | CORS | Configurable origin policies |
-| **Application** | Auth | JWT tokens (future) |
-| **Application** | Validation | Pydantic input validation |
-| **Data** | Encryption | SQLite encryption |
+| **Application** | Auth | Bearer token, forward-auth headers or OIDC |
+| **Application** | Validation | Typed JSON decoding and validation |
+| **Data** | Encryption | Fernet-compatible secret encryption |
 | **Data** | Backup | Encrypted backups |
 | **Data** | Access | File permissions |
 | **Container** | Images | Security scanning |
@@ -741,275 +655,128 @@ graph TB
 ```mermaid
 graph TB
     subgraph "Caching Layer"
-        MemoryCache[Memory Cache]
-        DatabaseCache[Database Cache]
-        CDN[CDN Cache]
+        MemoryCache[In-memory provider cache]
+        ImageCache[On-disk image cache]
     end
-    
+
     subgraph "Processing Layer"
-        Parallel[Parallel Processing]
-        Async[Async Operations]
-        Queues[Message Queues]
+        Concurrent[Bounded concurrent fetches]
+        Context[Context cancellation]
     end
-    
+
     subgraph "Database Layer"
         Indexes[Database Indexes]
-        Partitioning[Table Partitioning]
-        Archiving[Data Archiving]
+        Batched[Batched writes]
     end
-    
+
     subgraph "Network Layer"
-        Compression[Response Compression]
         KeepAlive[HTTP Keep-Alive]
         Pooling[Connection Pooling]
+        Timeouts[Bounded timeouts]
     end
-    
-    MemoryCache --> Parallel
-    DatabaseCache --> Async
-    CDN --> Queues
-    Parallel --> Indexes
-    Async --> Partitioning
-    Queues --> Archiving
-    Indexes --> Compression
-    Partitioning --> KeepAlive
-    Archiving --> Pooling
-    
+
+    Concurrent --> Indexes
+    MemoryCache --> Concurrent
+    ImageCache --> KeepAlive
+    Batched --> Pooling
+    Context --> Timeouts
+    Indexes --> KeepAlive
+    Pooling --> Timeouts
+
     style MemoryCache fill:#4CAF50
-    style Parallel fill:#2196F3
+    style Concurrent fill:#2196F3
     style Indexes fill:#FF9800
-    style Compression fill:#9C27B0
+    style KeepAlive fill:#9C27B0
 ```
 
 ### Performance Metrics
 
 | Component | Metric | Target | Monitoring |
 |-----------|--------|--------|------------|
-| **API Response** | Response time | < 200ms | Prometheus |
-| **Database** | Query time | < 50ms | SQLite logs |
-| **Sync Operations** | Items/minute | > 100 | Custom metrics |
+| **API Response** | Response time | < 200ms | Service logs |
+| **Database** | Query time | < 50ms | SQLite file size and history |
+| **Sync Operations** | Items/minute | > 100 | Sync history |
 | **Memory Usage** | RAM usage | < 1GB | Docker stats |
 | **CPU Usage** | CPU usage | < 50% | System metrics |
 | **Disk I/O** | I/O wait | < 5% | iostat |
 
 ### Caching Strategy
 
-```python
-# Multi-level caching implementation
-class CacheManager:
-    def __init__(self):
-        self.memory_cache = {}  # L1: In-memory
-        self.redis_cache = Redis()  # L2: Redis (future)
-        self.database_cache = {}  # L3: Database
-    
-    async def get(self, key: str):
-        # L1: Check memory cache
-        if key in self.memory_cache:
-            return self.memory_cache[key]
-        
-        # L2: Check Redis cache
-        value = await self.redis_cache.get(key)
-        if value:
-            self.memory_cache[key] = value
-            return value
-        
-        # L3: Check database cache
-        value = self.database_cache.get(key)
-        if value:
-            self.memory_cache[key] = value
-            return value
-        
-        return None
-```
+The service caches poster and avatar images on disk under `LISTS_SYNC_DATA_DIR`
+(managed via `/api/images/cache/*`). Provider responses are cached in memory
+for the duration of a sync run. There is no external cache tier.
 
 ## 📊 Monitoring & Observability
 
-### Monitoring Architecture
+### Health and Logs
 
-```mermaid
-graph TB
-    subgraph "Application Layer"
-        App[ListSync Application]
-        Metrics[Custom Metrics]
-        Logs[Application Logs]
-        Traces[Distributed Traces]
-    end
-    
-    subgraph "Collection Layer"
-        Prometheus[Prometheus]
-        Fluentd[Fluentd]
-        Jaeger[Jaeger]
-    end
-    
-    subgraph "Storage Layer"
-        TSDB[Time Series DB]
-        Elasticsearch[Elasticsearch]
-        JaegerDB[Jaeger Storage]
-    end
-    
-    subgraph "Visualization Layer"
-        Grafana[Grafana]
-        Kibana[Kibana]
-        JaegerUI[Jaeger UI]
-    end
-    
-    subgraph "Alerting Layer"
-        AlertManager[AlertManager]
-        PagerDuty[PagerDuty]
-        Slack[Slack]
-    end
-    
-    App --> Metrics
-    App --> Logs
-    App --> Traces
-    
-    Metrics --> Prometheus
-    Logs --> Fluentd
-    Traces --> Jaeger
-    
-    Prometheus --> TSDB
-    Fluentd --> Elasticsearch
-    Jaeger --> JaegerDB
-    
-    TSDB --> Grafana
-    Elasticsearch --> Kibana
-    JaegerDB --> JaegerUI
-    
-    Prometheus --> AlertManager
-    AlertManager --> PagerDuty
-    AlertManager --> Slack
-    
-    style App fill:#4CAF50
-    style Prometheus fill:#FF9800
-    style Grafana fill:#2196F3
-    style AlertManager fill:#f44336
-```
+The service exposes:
+
+- `GET /api/system/health`: database reachability, last/next sync and sync status
+- `GET /healthz`: process liveness
+- `/api/logs/*`: live log tail and structured entries for the dashboard
+
+Logs are Go `log/slog` records written to stdout, which the container surfaces
+via `docker compose logs`. The image healthcheck polls `/api/system/health`.
 
 ### Key Metrics
 
-#### Application Metrics
-```python
-# Custom metrics for ListSync
-from prometheus_client import Counter, Histogram, Gauge
-
-# Sync metrics
-sync_operations_total = Counter('sync_operations_total', 'Total sync operations', ['status'])
-sync_duration_seconds = Histogram('sync_duration_seconds', 'Sync operation duration')
-items_processed_total = Counter('items_processed_total', 'Items processed', ['provider', 'status'])
-
-# System metrics
-memory_usage_bytes = Gauge('memory_usage_bytes', 'Memory usage in bytes')
-cpu_usage_percent = Gauge('cpu_usage_percent', 'CPU usage percentage')
-database_size_bytes = Gauge('database_size_bytes', 'Database size in bytes')
-
-# Provider metrics
-provider_requests_total = Counter('provider_requests_total', 'Provider requests', ['provider', 'status'])
-provider_duration_seconds = Histogram('provider_duration_seconds', 'Provider request duration', ['provider'])
-```
-
-#### Business Metrics
-- **Sync Success Rate**: Percentage of successful sync operations
-- **Items Processed**: Total items processed per provider
-- **Request Success Rate**: Percentage of successful Seerr requests
-- **Average Processing Time**: Time per item processed
-- **Error Rate**: Percentage of operations with errors
+#### Application Signals
+- **Sync Success Rate**: from sync history and `/api/stats/sync`
+- **Items Processed**: per session and per provider source
+- **Request Success Rate**: successful Seerr requests in each session
+- **Average Processing Time**: session duration and item counts
+- **Error Rate**: failed items and errors recorded in sync history
+- **Database size**: the SQLite file under `LISTS_SYNC_DATA_DIR`
 
 ### Logging Strategy
 
-```python
-# Structured logging implementation
-import structlog
-import logging
+The service uses Go's structured `log/slog` logger. Messages carry key/value
+attributes and are emitted to stdout:
 
-# Configure structured logging
-structlog.configure(
-    processors=[
-        structlog.stdlib.filter_by_level,
-        structlog.stdlib.add_logger_name,
-        structlog.stdlib.add_log_level,
-        structlog.stdlib.PositionalArgumentsFormatter(),
-        structlog.processors.TimeStamper(fmt="iso"),
-        structlog.processors.StackInfoRenderer(),
-        structlog.processors.format_exc_info,
-        structlog.processors.UnicodeDecoder(),
-        structlog.processors.JSONRenderer()
-    ],
-    context_class=dict,
-    logger_factory=structlog.stdlib.LoggerFactory(),
-    wrapper_class=structlog.stdlib.BoundLogger,
-    cache_logger_on_first_use=True,
-)
-
-logger = structlog.get_logger()
-
-# Usage examples
-logger.info("Sync started", list_id="ls123456789", provider="imdb")
-logger.error("Sync failed", error="Connection timeout", retry_count=3)
-logger.debug("Item processed", title="The Shawshank Redemption", status="requested")
+```
+time=2026-01-01T12:00:00Z level=INFO msg="ListSync Go API listening" addr=0.0.0.0:4222
+time=2026-01-01T12:00:01Z level=WARN msg="sync engine not started" error="..."
 ```
 
 ## 📈 Scalability Design
 
 ### Horizontal Scaling
 
+ListSync is a single-writer application: each instance owns its own SQLite
+database. Scale by running independent instances with separate data volumes
+(for example, one per Seerr server or region); do not point two instances at
+the same database.
+
 ```mermaid
 graph TB
-    subgraph "Load Balancer"
-        LB[Load Balancer<br/>Round Robin/Least Connections]
-    end
-    
-    subgraph "Instance Pool"
+    subgraph "Instance 1"
         Instance1[ListSync Instance 1<br/>Lists: IMDb, Trakt]
-        Instance2[ListSync Instance 2<br/>Lists: Letterboxd, MDBList]
-        Instance3[ListSync Instance 3<br/>Lists: Steven Lu, Custom]
-        InstanceN[ListSync Instance N<br/>Load Distribution]
+        DB1[(data volume 1)]
     end
-    
-    subgraph "Shared Storage"
-        Database[(Shared Database<br/>PostgreSQL/MySQL)]
-        Cache[(Shared Cache<br/>Redis)]
-        Queue[(Message Queue<br/>RabbitMQ/Kafka)]
+
+    subgraph "Instance 2"
+        Instance2[ListSync Instance 2<br/>Lists: AniList, TMDB]
+        DB2[(data volume 2)]
     end
-    
+
     subgraph "External Services"
         Overseerr1[Seerr Instance 1]
         Overseerr2[Seerr Instance 2]
         Providers[External Providers]
     end
-    
-    LB --> Instance1
-    LB --> Instance2
-    LB --> Instance3
-    LB --> InstanceN
-    
-    Instance1 --> Database
-    Instance2 --> Database
-    Instance3 --> Database
-    InstanceN --> Database
-    
-    Instance1 --> Cache
-    Instance2 --> Cache
-    Instance3 --> Cache
-    InstanceN --> Cache
-    
-    Instance1 --> Queue
-    Instance2 --> Queue
-    Instance3 --> Queue
-    InstanceN --> Queue
-    
+
+    Instance1 --> DB1
+    Instance2 --> DB2
+
     Instance1 --> Overseerr1
     Instance2 --> Overseerr2
-    Instance3 --> Overseerr1
-    
+
     Instance1 --> Providers
     Instance2 --> Providers
-    Instance3 --> Providers
-    InstanceN --> Providers
-    
-    style LB fill:#4CAF50
+
     style Instance1 fill:#2196F3
     style Instance2 fill:#2196F3
-    style Instance3 fill:#2196F3
-    style InstanceN fill:#2196F3
 ```
 
 ### Vertical Scaling
@@ -1022,58 +789,28 @@ graph TB
         Storage[Storage Scaling<br/>SSD/NVMe]
         Network[Network Scaling<br/>Higher Bandwidth]
     end
-    
+
     subgraph "Performance Tuning"
-        Parallel[Parallel Processing<br/>More Workers]
-        Cache[Cache Optimization<br/>Larger Cache]
+        Parallel[Concurrent Fetching]
+        Cache[Image Cache]
         Database[Database Tuning<br/>Query Optimization]
-        Async[Async Operations<br/>Non-blocking I/O]
+        Async[Non-blocking I/O]
     end
-    
+
     CPU --> Parallel
     Memory --> Cache
     Storage --> Database
     Network --> Async
-    
+
     Parallel --> Performance[Improved Performance]
     Cache --> Performance
     Database --> Performance
     Async --> Performance
-    
+
     style CPU fill:#4CAF50
     style Memory fill:#2196F3
     style Storage fill:#FF9800
     style Network fill:#9C27B0
-```
-
-### Auto-Scaling Configuration
-
-```yaml
-# Kubernetes HPA configuration
-apiVersion: autoscaling/v2
-kind: HorizontalPodAutoscaler
-metadata:
-  name: listsync-hpa
-spec:
-  scaleTargetRef:
-    apiVersion: apps/v1
-    kind: Deployment
-    name: listsync
-  minReplicas: 2
-  maxReplicas: 10
-  metrics:
-  - type: Resource
-    resource:
-      name: cpu
-      target:
-        type: Utilization
-        averageUtilization: 70
-  - type: Resource
-    resource:
-      name: memory
-      target:
-        type: Utilization
-        averageUtilization: 80
 ```
 
 ## 🔗 Integration Points
@@ -1087,55 +824,55 @@ graph TB
         API[API Layer]
         Frontend[Web Frontend]
     end
-    
+
     subgraph "Media Services"
         Seerr[Seerr]
         Plex[Plex Media Server]
         Jellyfin[Jellyfin Media Server]
         Emby[Emby Media Server]
     end
-    
+
     subgraph "List Providers"
         IMDb[IMDb]
         Trakt[Trakt.tv]
-        Letterboxd[Letterboxd]
-        MDBList[MDBList]
+        AniList[AniList]
+        TMDB[TMDB]
         StevenLu[Steven Lu]
     end
-    
+
     subgraph "Notification Services"
         Gotify[Gotify]
         Slack[Slack]
         Email[Email/SMTP]
         Pushover[Pushover]
     end
-    
+
     subgraph "Monitoring Services"
         Prometheus[Prometheus]
         Grafana[Grafana]
         ELK[ELK Stack]
     end
-    
+
     SyncEngine --> Seerr
     SyncEngine --> Plex
     SyncEngine --> Jellyfin
     SyncEngine --> Emby
-    
+
     SyncEngine --> IMDb
     SyncEngine --> Trakt
-    SyncEngine --> Letterboxd
-    SyncEngine --> MDBList
+    SyncEngine --> AniList
+    SyncEngine --> TMDB
     SyncEngine --> StevenLu
-    
+
     SyncEngine --> Gotify
     SyncEngine --> Slack
     SyncEngine --> Email
     SyncEngine --> Pushover
-    
+
     API --> Prometheus
     API --> Grafana
     API --> ELK
-    
+
     style SyncEngine fill:#4CAF50
     style Seerr fill:#2196F3
     style IMDb fill:#FF9800
@@ -1150,7 +887,7 @@ graph TB
 # configuration.yaml
 shell_command:
   trigger_listsync: "curl -X POST http://listsync:4222/api/sync/trigger"
-  
+
 sensor:
   - platform: command_line
     name: "ListSync Status"
@@ -1168,28 +905,15 @@ automation:
 
 #### Plex Integration
 ```python
-# plex-integration.py
-from plexapi.server import PlexServer
+# plex-trigger.py — external client, triggers a sync after a watchlist change
 import requests
 
-def sync_plex_watchlist_to_overseerr():
-    plex = PlexServer(PLEX_URL, PLEX_TOKEN)
-    watchlist = plex.watchlist()
-    
-    # Format for ListSync
-    media_items = []
-    for item in watchlist:
-        media_items.append({
-            "title": item.title,
-            "year": item.year,
-            "media_type": "movie" if item.type == "movie" else "tv",
-            "imdb_id": item.guid if "imdb://" in item.guid else None
-        })
-    
-    # Trigger ListSync via API
-    requests.post('http://listsync:4222/api/sync/trigger', json={
-        'custom_list': media_items
-    })
+def trigger_listsync():
+    requests.post(
+        'http://listsync:4222/api/sync/trigger',
+        headers={'Authorization': 'Bearer YOUR_TOKEN'},
+        timeout=10,
+    )
 ```
 
 ## 🚀 Future Architecture
@@ -1202,39 +926,39 @@ graph TB
     subgraph "API Gateway"
         Gateway[Kong/Envoy Gateway]
     end
-    
+
     subgraph "Core Services"
         SyncService[Sync Service]
         ListService[List Service]
         AnalyticsService[Analytics Service]
         NotificationService[Notification Service]
     end
-    
+
     subgraph "Provider Services"
         IMDBService[IMDb Service]
         TraktService[Trakt Service]
-        LetterboxdService[Letterboxd Service]
+        TMDBService[TMDB Service]
     end
-    
+
     subgraph "Data Services"
         DatabaseService[Database Service]
         CacheService[Cache Service]
         QueueService[Queue Service]
     end
-    
+
     Gateway --> SyncService
     Gateway --> ListService
     Gateway --> AnalyticsService
     Gateway --> NotificationService
-    
+
     SyncService --> IMDBService
     SyncService --> TraktService
-    SyncService --> LetterboxdService
-    
+    SyncService --> TMDBService
+
     SyncService --> DatabaseService
     SyncService --> CacheService
     SyncService --> QueueService
-    
+
     style Gateway fill:#4CAF50
     style SyncService fill:#2196F3
     style IMDBService fill:#FF9800
@@ -1249,37 +973,37 @@ graph TB
         UserEvents[User Events]
         SystemEvents[System Events]
     end
-    
+
     subgraph "Event Bus"
         EventBus[Apache Kafka/RabbitMQ]
     end
-    
+
     subgraph "Event Handlers"
         SyncHandler[Sync Event Handler]
         NotificationHandler[Notification Handler]
         AnalyticsHandler[Analytics Handler]
         AuditHandler[Audit Handler]
     end
-    
+
     subgraph "Event Stores"
         EventStore[Event Store]
         AuditLog[Audit Log]
     end
-    
+
     SyncEvents --> EventBus
     UserEvents --> EventBus
     SystemEvents --> EventBus
-    
+
     EventBus --> SyncHandler
     EventBus --> NotificationHandler
     EventBus --> AnalyticsHandler
     EventBus --> AuditHandler
-    
+
     SyncHandler --> EventStore
     NotificationHandler --> EventStore
     AnalyticsHandler --> EventStore
     AuditHandler --> AuditLog
-    
+
     style EventBus fill:#4CAF50
     style SyncHandler fill:#2196F3
     style EventStore fill:#FF9800

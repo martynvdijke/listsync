@@ -98,7 +98,8 @@ func buildEngine(ctx context.Context, cfg config.Config, st engineStore, logger 
 		logger = slog.Default()
 	}
 
-	values, err := newEngineSettingsReader(cfg, st).Raw(ctx)
+	reader := newEngineSettingsReader(cfg, st)
+	values, err := reader.Raw(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("read settings: %w", err)
 	}
@@ -113,12 +114,10 @@ func buildEngine(ctx context.Context, cfg config.Config, st engineStore, logger 
 
 	// The scheduler applies these to every run it starts, so engine-driven
 	// full and queued single-list syncs both request as this user and, when
-	// overseerr_4k is set, request the 4K release.
-	userID := strings.TrimSpace(values.OverseerrUserID)
-	if userID == "" {
-		userID = "1"
-	}
-	runOptions := sync.RunOptions{Is4K: values.Overseerr4K, DefaultUserID: userID}
+	// overseerr_4k is set, request the 4K release. FreshRunOptions re-reads
+	// them before each run so a settings change takes effect without a restart.
+	runOptions := engineRunOptions(values)
+	userID := runOptions.DefaultUserID
 
 	media, err := seerr.New(seerr.Config{
 		BaseURL:       overseerrURL,
@@ -166,8 +165,16 @@ func buildEngine(ctx context.Context, cfg config.Config, st engineStore, logger 
 			return durationFromHours(hours), nil
 		},
 		Logger: logger,
-		// Every scheduler-started run uses the resolved 4K/user defaults.
+		// Every scheduler-started run uses the resolved 4K/user defaults, and
+		// re-reads them before each run so a settings change needs no restart.
 		RunOptions: runOptions,
+		FreshRunOptions: func(ctx context.Context) (sync.RunOptions, error) {
+			fresh, err := reader.Raw(ctx)
+			if err != nil {
+				return sync.RunOptions{}, err
+			}
+			return engineRunOptions(fresh), nil
+		},
 	})
 
 	logger.Info("sync engine configured",
@@ -179,6 +186,34 @@ func buildEngine(ctx context.Context, cfg config.Config, st engineStore, logger 
 	)
 
 	return &engineParts{Scheduler: scheduler, Interval: interval}, nil
+}
+
+// engineRunOptions resolves the per-run requester defaults from a settings
+// snapshot. An empty overseerr_user_id falls back to "1", matching Python.
+// buildEngine and the scheduler's FreshRunOptions share it so the two paths
+// cannot drift.
+func engineRunOptions(values settings.Values) sync.RunOptions {
+	userID := strings.TrimSpace(values.OverseerrUserID)
+	if userID == "" {
+		userID = "1"
+	}
+	return sync.RunOptions{Is4K: values.Overseerr4K, DefaultUserID: userID}
+}
+
+// metadataClient builds the API's live TMDB client the same way buildEngine
+// builds the engine's: from the resolved tmdb_key. A read failure or an empty
+// key yields an unavailable client, which the enrichment code treats as
+// "return today's shape".
+func metadataClient(ctx context.Context, cfg config.Config, st engineStore, logger *slog.Logger) *tmdb.Client {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	values, err := newEngineSettingsReader(cfg, st).Raw(ctx)
+	if err != nil {
+		logger.Warn("read settings for TMDB; item enrichment disabled", "error", err)
+		return tmdb.New(tmdb.Config{})
+	}
+	return tmdb.New(tmdb.Config{APIKey: strings.TrimSpace(values.TmdbKey)})
 }
 
 // newEngineSettingsReader builds the same reader api.New's unexported

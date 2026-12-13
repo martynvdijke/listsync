@@ -24,30 +24,30 @@ flowchart TD
     CheckReq --> Prereq{Prerequisites Met?}
     Prereq -->|No| InstallReq[Install Prerequisites<br/>- Docker & Docker Compose<br/>- Seerr running<br/>- Internet connection]
     Prereq -->|Yes| CloneRepo[Clone Repository]
-    
+
     InstallReq --> CloneRepo
     CloneRepo --> CreateEnv[Create .env file]
     CreateEnv --> ConfigBasic[Configure Basic Settings<br/>- OVERSEERR_URL<br/>- OVERSEERR_API_KEY<br/>- IMDB_LISTS=top]
-    
+
     ConfigBasic --> StartContainers[Start Containers<br/>docker-compose up -d]
     StartContainers --> WaitStart[Wait for Startup<br/>~30 seconds]
     WaitStart --> CheckHealth[Check System Health<br/>curl localhost:4222/api/system/health]
-    
+
     CheckHealth --> HealthOK{Health Check OK?}
     HealthOK -->|No| Troubleshoot[Check logs and troubleshoot<br/>docker-compose logs -f]
-    HealthOK -->|Yes| AccessDashboard[Access Dashboard<br/>http://localhost:3222]
-    
+    HealthOK -->|Yes| AccessDashboard[Access Dashboard<br/>http://localhost:4222]
+
     Troubleshoot --> FixIssues[Fix Issues]
     FixIssues --> CheckHealth
-    
+
     AccessDashboard --> TestSync[Test First Sync<br/>Click 'Sync Now' in dashboard]
     TestSync --> SyncOK{Sync Successful?}
     SyncOK -->|No| DebugSync[Debug sync issues<br/>Check logs and configuration]
     SyncOK -->|Yes| SetupComplete[✅ Setup Complete!<br/>Ready for production use]
-    
+
     DebugSync --> FixSync[Fix sync issues]
     FixSync --> TestSync
-    
+
     style Start fill:#4CAF50
     style SetupComplete fill:#4CAF50
     style Troubleshoot fill:#FF9800
@@ -71,7 +71,7 @@ flowchart TD
 - [ ] Network connectivity confirmed
 
 **Network Requirements:**
-- [ ] Port 3222 available for web dashboard
+- [ ] Port 4222 available for web dashboard
 - [ ] Port 4222 available for API backend
 - [ ] Access to external list providers (IMDb, Trakt, etc.)
 
@@ -100,7 +100,7 @@ flowchart TD
    ```
 
 4. **Access Dashboard**
-   - Open http://localhost:3222 in your browser
+   - Open http://localhost:4222 in your browser
    - Click "Sync Now" to test your first sync
 
 ## 🖥️ Web Dashboard Overview
@@ -109,39 +109,39 @@ flowchart TD
 
 ```mermaid
 graph TB
-    Dashboard[Web Dashboard :3222] --> Nav[Navigation Menu]
-    
+    Dashboard[Web Dashboard :4222] --> Nav[Navigation Menu]
+
     Nav --> Home[🏠 Dashboard<br/>Overview & Quick Actions]
     Nav --> Lists[📋 Lists<br/>Manage Your Lists]
     Nav --> Sync[🔄 Sync<br/>Sync Operations]
     Nav --> History[📊 History<br/>Sync History & Analytics]
     Nav --> Settings[⚙️ Settings<br/>Configuration]
-    
+
     Home --> QuickActions[Quick Actions Panel]
     Home --> Stats[Statistics Overview]
     Home --> RecentActivity[Recent Activity]
     Home --> SystemStatus[System Status]
-    
+
     Lists --> AddList[Add New List]
     Lists --> ListGrid[Lists Grid View]
     Lists --> BulkActions[Bulk Actions]
     Lists --> ListFilters[Filter & Search]
-    
+
     Sync --> ManualSync[Manual Sync]
     Sync --> AutoSync[Automated Sync]
     Sync --> SyncProgress[Sync Progress]
     Sync --> SyncSettings[Sync Settings]
-    
+
     History --> SyncHistory[Sync History]
     History --> Analytics[Analytics Dashboard]
     History --> FailedItems[Failed Items]
     History --> ProcessedItems[Processed Items]
-    
+
     Settings --> OverseerrConfig[Seerr Configuration]
     Settings --> NotificationSettings[Notification Settings]
     Settings --> SyncSettings[Sync Settings]
     Settings --> ThemeSettings[Theme Settings]
-    
+
     style Dashboard fill:#4CAF50
     style Home fill:#2196F3
     style Lists fill:#FF9800
@@ -177,44 +177,44 @@ graph TB
 ```mermaid
 flowchart TD
     Start[Want to Add a List?] --> ChooseMethod{How to Add?}
-    
+
     ChooseMethod -->|Web Dashboard| WebUI[Go to Lists Page<br/>Click 'Add New List']
     ChooseMethod -->|Environment| EnvVar[Edit .env file<br/>Add to provider lists]
     ChooseMethod -->|API| APICall[POST /api/lists<br/>with list details]
-    
-    WebUI --> SelectType[Select List Type:<br/>IMDb, Trakt, Letterboxd<br/>MDBList, Steven Lu]
+
+    WebUI --> SelectType[Select List Type:<br/>IMDb, Trakt, AniList<br/>TMDB, Steven Lu]
     EnvVar --> SelectType
     APICall --> SelectType
-    
+
     SelectType --> EnterDetails[Enter List Details:<br/>- List ID or URL<br/>- Description<br/>- Auto-sync preference]
     EnterDetails --> Validate[Validate Input:<br/>- Check format<br/>- Verify accessibility<br/>- Test connection]
-    
+
     Validate --> Valid{Valid?}
     Valid -->|No| ShowError[Show Error Message<br/>- Format error<br/>- Access denied<br/>- Invalid ID]
     Valid -->|Yes| Configure[Configure Options:<br/>- Auto-sync enabled<br/>- Priority level<br/>- 4K requests<br/>- Item limits]
-    
+
     ShowError --> EnterDetails
     Configure --> Save[Save List Configuration<br/>- Store in database<br/>- Update environment<br/>- Refresh UI]
-    
+
     Save --> TriggerSync{Auto-sync Enabled?}
     TriggerSync -->|Yes| AutoSync[Wait for Next<br/>Scheduled Sync]
     TriggerSync -->|No| ManualSync[Click 'Sync Now'<br/>to Start Manually]
-    
+
     AutoSync --> Monitor[Monitor in Dashboard<br/>- View progress<br/>- Check results<br/>- Handle errors]
     ManualSync --> Monitor
-    
+
     Monitor --> ViewResults[View Sync Results:<br/>- Items requested<br/>- Already available<br/>- Failed items<br/>- Skipped items]
-    
+
     ViewResults --> Manage{Need Changes?}
     Manage -->|Edit| EditList[Modify List Settings<br/>- Change options<br/>- Update description<br/>- Adjust limits]
     Manage -->|Delete| DeleteList[Remove from Sync<br/>- Confirm deletion<br/>- Clean up data<br/>- Update configuration]
     Manage -->|Keep| Done[✅ List Managed!<br/>Ready for regular sync]
-    
+
     EditList --> Configure
     DeleteList --> Confirm{Confirm Deletion?}
     Confirm -->|Yes| Removed[✅ List Removed<br/>Configuration updated]
     Confirm -->|No| Monitor
-    
+
     style Start fill:#4CAF50
     style Done fill:#4CAF50
     style Removed fill:#f44336
@@ -275,30 +275,28 @@ TRAKT_SPECIAL_ITEMS_LIMIT=50
 | **Popular** | `popular:movies` | `popular:shows` |
 | **Anticipated** | `anticipated:movies` | `anticipated:shows` |
 
-#### Letterboxd Lists
+#### AniList Lists
 
 **Format:**
 ```bash
-# User lists
-LETTERBOXD_LISTS=username/list-name,username/favorites
+# All anime lists for a user
+ANILIST_LISTS=username
 
-# Watchlists
-LETTERBOXD_LISTS=username/watchlist,friend/watchlist
-
-# Full URLs
-LETTERBOXD_LISTS=https://letterboxd.com/username/list-name
+# Specific status
+ANILIST_LISTS=username/animelist/Planning
 ```
 
-#### MDBList Collections
+#### TMDB Lists
 
 **Format:**
 ```bash
-# User collections
-MDBLIST_LISTS=username/collection-name,curator/best-movies
-
-# Full URLs
-MDBLIST_LISTS=https://mdblist.com/lists/username/collection-name
+TMDB_LISTS=https://www.themoviedb.org/list/12345
 ```
+
+#### Letterboxd, MDBList and TVDB
+
+These providers are **no longer supported**: they require browser automation,
+which ListSync no longer ships. Use IMDb, Trakt or TMDB instead.
 
 #### Steven Lu Lists
 
@@ -331,36 +329,36 @@ STEVENLU_LISTS=stevenlu
 ```mermaid
 flowchart TD
     Start[Need to Sync?] --> SyncType{What Type of Sync?}
-    
+
     SyncType -->|Single List| SingleList[Select List in Dashboard<br/>Click 'Sync Now']
     SyncType -->|All Lists| AllLists[Click 'Sync All Lists'<br/>Confirm Action]
     SyncType -->|Automated| AutoSync[Configure Sync Interval<br/>Enable Automation]
     SyncType -->|Custom Selection| CustomSync[Select Multiple Lists<br/>Choose Sync Options]
-    
+
     SingleList --> StartSync[Sync Begins<br/>- Initialize providers<br/>- Fetch list data<br/>- Process items]
     AllLists --> StartSync
     CustomSync --> StartSync
     AutoSync --> WaitSchedule[Wait for Next<br/>Scheduled Sync]
     WaitSchedule --> StartSync
-    
+
     StartSync --> Monitor[Monitor Progress:<br/>- Live progress bars<br/>- Item counters<br/>- Status messages<br/>- Error indicators]
-    
+
     Monitor --> Processing{Sync Status?}
     Processing -->|In Progress| Monitor
     Processing -->|Complete| ViewResults[View Results:<br/>✓ Requested items<br/>✓ Already available<br/>✓ Failed items<br/>✓ Skipped items]
     Processing -->|Error| CheckError[Check Error Details:<br/>- Error messages<br/>- Failed items<br/>- Provider issues]
-    
+
     ViewResults --> Notification{Notifications<br/>Enabled?}
     Notification -->|Yes| SendNotif[Send Notifications:<br/>- Gotify<br/>- Email alerts<br/>- Status updates]
     Notification -->|No| Done[✅ Sync Complete!<br/>Results saved]
-    
+
     CheckError --> FixError[Fix Issues:<br/>- Check configuration<br/>- Verify connections<br/>- Review logs]
     FixError --> RetrySync{Retry?}
     RetrySync -->|Yes| StartSync
     RetrySync -->|No| End[❌ Sync Failed<br/>Manual intervention needed]
-    
+
     SendNotif --> Done
-    
+
     style Start fill:#4CAF50
     style Done fill:#4CAF50
     style StartSync fill:#2196F3
@@ -437,22 +435,22 @@ graph TB
     Analytics[Analytics Dashboard] --> Overview[Overview Metrics]
     Analytics --> Detailed[Detailed Analytics]
     Analytics --> Monitoring[Monitoring Tools]
-    
+
     Overview --> TotalLists[Total Lists<br/>Configured lists count]
     Overview --> TotalItems[Total Items<br/>All items across lists]
     Overview --> SuccessRate[Success Rate<br/>Overall sync success %]
     Overview --> LastSync[Last Sync<br/>Most recent operation]
-    
+
     Detailed --> SyncHistory[Sync History<br/>Timeline view]
     Detailed --> ProviderPerf[Provider Performance<br/>Success rates by provider]
     Detailed --> MediaBreakdown[Media Breakdown<br/>Movies vs TV shows]
     Detailed --> ErrorPatterns[Error Patterns<br/>Common failure reasons]
-    
+
     Monitoring --> RealTime[Real-time Updates<br/>Live data refresh]
     Monitoring --> Alerts[Alert System<br/>Threshold notifications]
     Monitoring --> Logs[Log Viewer<br/>Structured log access]
     Monitoring --> Health[Health Checks<br/>System status monitoring]
-    
+
     style Analytics fill:#4CAF50
     style Overview fill:#2196F3
     style Detailed fill:#FF9800
@@ -525,8 +523,8 @@ TRAKT_SPECIAL_LISTS=trending:movies,popular:shows
 TRAKT_SPECIAL_ITEMS_LIMIT=50
 
 # Other Providers
-LETTERBOXD_LISTS=username/watchlist
-MDBLIST_LISTS=username/collection
+ANILIST_LISTS=username
+TMDB_LISTS=https://www.themoviedb.org/list/12345
 STEVENLU_LISTS=stevenlu
 ```
 
@@ -604,11 +602,11 @@ services:
 ### Custom Provider Development
 
 #### Adding New List Providers
-1. **Create provider function**
-2. **Register with decorator**
+1. **Implement the provider interface** in `backend/internal/provider`
+2. **Register it** in the provider registry
 3. **Handle different input formats**
-4. **Add to environment configuration**
-5. **Test and validate**
+4. **Add its `*_LISTS` setting**
+5. **Add fixture tests and run `go test ./...`**
 
 ### Integration Examples
 
@@ -616,39 +614,28 @@ services:
 ```yaml
 # configuration.yaml
 shell_command:
-  trigger_listsync: "docker exec listsync python -m list_sync --sync-now"
-  
+  trigger_listsync: "curl -fsS -X POST -H 'Authorization: Bearer YOUR_TOKEN' http://localhost:4222/api/sync/trigger"
+
 sensor:
   - platform: command_line
     name: "ListSync Status"
-    command: 'docker logs listsync --tail 1 | grep -o "Sync completed\|Error\|Running"'
+    command: 'curl -fsS http://localhost:4222/api/system/health'
+    value_template: "{{ value_json.sync_status }}"
     scan_interval: 300
 ```
 
 #### Plex Integration
 ```python
 # plex-integration.py
-from plexapi.server import PlexServer
 import requests
 
-def sync_plex_watchlist_to_overseerr():
-    plex = PlexServer(PLEX_URL, PLEX_TOKEN)
-    watchlist = plex.watchlist()
-    
-    # Format for ListSync
-    media_items = []
-    for item in watchlist:
-        media_items.append({
-            "title": item.title,
-            "year": item.year,
-            "media_type": "movie" if item.type == "movie" else "tv",
-            "imdb_id": item.guid if "imdb://" in item.guid else None
-        })
-    
-    # Trigger ListSync via API
-    requests.post('http://listsync:4222/api/sync/trigger', json={
-        'custom_list': media_items
-    })
+def trigger_listsync():
+    # Ask ListSync to sync the lists configured in its settings
+    requests.post(
+        'http://listsync:4222/api/sync/trigger',
+        headers={'Authorization': 'Bearer YOUR_TOKEN'},
+        timeout=10,
+    )
 ```
 
 ## 🔧 Troubleshooting
@@ -657,7 +644,7 @@ def sync_plex_watchlist_to_overseerr():
 
 | Issue | Quick Fix | Full Guide |
 |-------|-----------|------------|
-| **Can't access dashboard** | Check port 3222, restart container | [Web Interface Issues](#web-interface-issues) |
+| **Can't access dashboard** | Check port 4222, restart container | [Web Interface Issues](#web-interface-issues) |
 | **Sync not working** | Check Seerr connection, verify lists | [Sync Issues](#sync-issues) |
 | **All items "already available"** | Check 4K settings, verify Seerr | [Already Available Issue](#already-available-issue) |
 | **High memory usage** | Reduce list limits, increase sync interval | [Performance Issues](#performance-issues) |

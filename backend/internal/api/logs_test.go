@@ -276,3 +276,29 @@ func TestLogsBackendUsesOptionsDataDir(t *testing.T) {
 		t.Errorf("lines = %#v", lines)
 	}
 }
+
+func TestLogFileExistsReflectsRealFile(t *testing.T) {
+	endpoints := []string{"/api/processed", "/api/successful", "/api/failures"}
+
+	t.Run("missing file is false", func(t *testing.T) {
+		t.Setenv("LISTS_SYNC_DATA_DIR", t.TempDir())
+		handler := newHandler(t, &fakeStore{}, api.Options{})
+		for _, path := range endpoints {
+			_, body := requestJSON(t, handler, http.MethodGet, path)
+			if body["log_file_exists"] != false {
+				t.Errorf("%s log_file_exists = %#v, want false", path, body["log_file_exists"])
+			}
+		}
+	})
+
+	t.Run("present file is true", func(t *testing.T) {
+		writeLogFile(t, sampleLog)
+		handler := newHandler(t, &fakeStore{}, api.Options{})
+		for _, path := range endpoints {
+			_, body := requestJSON(t, handler, http.MethodGet, path)
+			if body["log_file_exists"] != true {
+				t.Errorf("%s log_file_exists = %#v, want true", path, body["log_file_exists"])
+			}
+		}
+	})
+}

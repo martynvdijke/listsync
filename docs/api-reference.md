@@ -1,6 +1,6 @@
 # API Reference - Complete ListSync API Documentation
 
-This comprehensive API reference covers all REST endpoints, data structures, and integration examples for ListSync's FastAPI backend.
+This comprehensive API reference covers all REST endpoints, data structures, and integration examples for ListSync's Go backend.
 
 ## 📋 Table of Contents
 
@@ -33,26 +33,27 @@ This comprehensive API reference covers all REST endpoints, data structures, and
 
 ```mermaid
 graph TB
-    Client[API Client] --> Gateway[FastAPI Gateway]
+    Client[API Client] --> Gateway[Go HTTP Server]
     Gateway --> Router[API Router]
-    
+
     Router --> System[System Endpoints<br/>Health, Status, Time]
     Router --> Lists[List Management<br/>CRUD Operations]
     Router --> Sync[Sync Operations<br/>Trigger, Monitor, Control]
     Router --> Analytics[Analytics<br/>Statistics, Metrics]
     Router --> Config[Configuration<br/>Settings, Environment]
     Router --> Logs[Logging<br/>Logs, Monitoring]
-    
+
     System --> DB[(SQLite Database)]
     Lists --> DB
-    Sync --> Core[Core Sync Service]
+    Sync --> Core[Go Sync Engine]
     Analytics --> DB
     Config --> DB
-    Logs --> FileSystem[Log Files]
-    
-    Core --> Providers[List Providers<br/>IMDb, Trakt, etc.]
+    Logs --> DB
+    Router --> WebUI[Embedded Frontend]
+
+    Core --> Providers[List Providers<br/>IMDb, Trakt, AniList, TMDB...]
     Core --> Seerr[Seerr API]
-    
+
     style Gateway fill:#4CAF50
     style Router fill:#2196F3
     style DB fill:#FF9800
@@ -61,15 +62,22 @@ graph TB
 
 ## 🔐 Authentication
 
-Currently, the API does not require authentication as it's designed for internal use within the Docker container environment. For production deployments, consider implementing proper authentication and authorization.
+The API supports three modes, configured on the process:
 
-### Future Authentication (Planned)
-```python
-# Example future authentication
-headers = {
-    "Authorization": "Bearer your-jwt-token",
-    "Content-Type": "application/json"
-}
+- **Off (default)**: every caller that can reach the port is trusted. Bind to
+  loopback or put the service behind a proxy you trust.
+- **Forward** (`LISTS_SYNC_AUTH_MODE=forward`): trust `remote-email`,
+  `remote-name` and `remote-groups` headers, but only from peers inside
+  `LISTS_SYNC_TRUSTED_PROXIES`.
+- **Native OIDC** (`OIDC_ENABLED=true`): a sealed session cookie gates the app;
+  `/auth/oidc/login` and `/auth/oidc/callback` handle the flow.
+
+A shared token can be required for scripts with `LISTS_SYNC_API_TOKEN`; when
+set, every `/api/**` request except `/api/system/health`, `/api/auth/session`
+and `/api/config/public` must send it.
+
+```http
+Authorization: Bearer your-token
 ```
 
 ## 🖥️ System Endpoints
@@ -98,63 +106,6 @@ Simple health check endpoint returning basic system status.
 - `200 OK` - System healthy
 - `503 Service Unavailable` - System unhealthy
 
-#### Get Detailed System Status
-```http
-GET /api/system/status
-```
-
-Comprehensive system health check with detailed information.
-
-**Response:**
-```json
-{
-  "database": {
-    "connected": true,
-    "file_exists": true,
-    "file_size": 1024000,
-    "last_modified": "2024-01-15T10:30:00Z",
-    "error": null
-  },
-  "process": {
-    "running": true,
-    "processes": [
-      {
-        "pid": 1234,
-        "name": "python -m list_sync",
-        "status": "running",
-        "cpu_percent": 2.5,
-        "memory_mb": 128.5
-      }
-    ],
-    "error": null
-  },
-  "sync": {
-    "status": "idle",
-    "last_sync": "2024-01-15T10:30:00Z",
-    "next_sync": "2024-01-15T22:30:00Z",
-    "interval_hours": 12,
-    "error": null
-  },
-  "overall_health": "healthy"
-}
-```
-
-#### Get System Time
-```http
-GET /api/system/time
-```
-
-Returns current system time and timezone information.
-
-**Response:**
-```json
-{
-  "current_time": "2024-01-15T10:30:00Z",
-  "timezone": "UTC",
-  "timestamp": 1705312200
-}
-```
-
 #### Test Database Connection
 ```http
 GET /api/system/database/test
@@ -171,57 +122,24 @@ Tests database connectivity and returns connection status.
 }
 ```
 
-### Process Management
+### Liveness
 
-#### Get Running Processes
+#### Liveness Probe
 ```http
-GET /api/system/processes
+GET /healthz
 ```
 
-Returns information about running ListSync processes.
+Returns a plain live response for external probes.
 
-**Response:**
-```json
-{
-  "processes": [
-    {
-      "pid": 1234,
-      "name": "python -m list_sync",
-      "status": "running",
-      "cpu_percent": 2.5,
-      "memory_mb": 128.5,
-      "start_time": "2024-01-15T09:00:00Z"
-    }
-  ],
-  "total_processes": 1
-}
-```
-
-#### Get System Logs
+#### Logs
 ```http
-GET /api/system/logs
+GET /api/logs/live
+GET /api/logs/backend
+GET /api/logs/entries
 ```
 
-Returns recent system logs for debugging.
-
-**Query Parameters:**
-- `limit` (optional): Number of log entries to return (default: 100)
-- `level` (optional): Filter by log level (INFO, WARNING, ERROR)
-
-**Response:**
-```json
-{
-  "logs": [
-    {
-      "timestamp": "2024-01-15T10:30:00Z",
-      "level": "INFO",
-      "message": "Sync completed successfully",
-      "category": "sync"
-    }
-  ],
-  "total_entries": 100
-}
-```
+`/api/logs/live` tails the service log, `/api/logs/backend` streams the backend
+process log, and `/api/logs/entries` returns structured entries with filters.
 
 ## 📚 List Management
 
@@ -230,31 +148,31 @@ Returns recent system logs for debugging.
 ```mermaid
 flowchart TD
     Start[List Management] --> CRUD{Operation Type}
-    
+
     CRUD -->|Create| CreateList[POST /api/lists<br/>Add New List]
     CRUD -->|Read| ReadLists[GET /api/lists<br/>Get All Lists]
     CRUD -->|Update| UpdateList[PUT /api/lists/{id}<br/>Update List]
     CRUD -->|Delete| DeleteList[DELETE /api/lists/{id}<br/>Delete List]
-    
+
     CreateList --> Validate[Validate Input<br/>- List type<br/>- List ID<br/>- URL format]
     Validate --> Valid{Valid?}
     Valid -->|No| ReturnError[Return Validation Error]
     Valid -->|Yes| SaveList[Save to Database<br/>- Store configuration<br/>- Update environment<br/>- Refresh cache]
-    
+
     ReadLists --> QueryDB[Query Database<br/>- Get all lists<br/>- Include metadata<br/>- Apply filters]
     QueryDB --> FormatResponse[Format Response<br/>- Include statistics<br/>- Add status info<br/>- Paginate results]
-    
+
     UpdateList --> FindList[Find List by ID<br/>- Check existence<br/>- Validate permissions]
     FindList --> UpdateFields[Update Fields<br/>- Modify configuration<br/>- Validate changes<br/>- Save to database]
-    
+
     DeleteList --> ConfirmDelete[Confirm Deletion<br/>- Check dependencies<br/>- Remove from sync<br/>- Clean up data]
-    
+
     SaveList --> Success[Return Success Response]
     FormatResponse --> Success
     UpdateFields --> Success
     ConfirmDelete --> Success
     ReturnError --> Error[Return Error Response]
-    
+
     style Start fill:#4CAF50
     style Success fill:#4CAF50
     style Error fill:#f44336
@@ -405,29 +323,29 @@ Removes a list from the configuration.
 ```mermaid
 flowchart TD
     Start[Sync Operation] --> SyncType{Type of Sync?}
-    
+
     SyncType -->|Manual All| ManualAll[POST /api/sync/trigger<br/>Sync All Lists]
     SyncType -->|Single List| SingleList[POST /api/sync/single<br/>Sync Specific List]
     SyncType -->|Bulk Lists| BulkSync[POST /api/sync/bulk<br/>Sync Selected Lists]
     SyncType -->|Status Check| StatusCheck[GET /api/sync/status<br/>Check Sync Status]
-    
+
     ManualAll --> ValidateConfig[Validate Configuration<br/>- Check lists<br/>- Verify connections<br/>- Validate settings]
     SingleList --> ValidateList[Validate List<br/>- Check list exists<br/>- Verify accessibility<br/>- Check dependencies]
     BulkSync --> ValidateBulk[Validate Lists<br/>- Check all lists<br/>- Verify permissions<br/>- Validate limits]
     StatusCheck --> GetStatus[Get Current Status<br/>- Check if running<br/>- Get progress<br/>- Return details]
-    
+
     ValidateConfig --> StartSync[Start Sync Process<br/>- Initialize providers<br/>- Begin processing<br/>- Update status]
     ValidateList --> StartSync
     ValidateBulk --> StartSync
-    
+
     StartSync --> Monitor[Monitor Progress<br/>- Track items<br/>- Update counters<br/>- Handle errors]
     Monitor --> Complete[Sync Complete<br/>- Save results<br/>- Send notifications<br/>- Update statistics]
-    
+
     GetStatus --> ReturnStatus[Return Status Info<br/>- Current state<br/>- Progress data<br/>- Error details]
-    
+
     Complete --> Success[Return Success Response]
     ReturnStatus --> Success
-    
+
     style Start fill:#4CAF50
     style Success fill:#4CAF50
     style StartSync fill:#2196F3
@@ -553,20 +471,20 @@ graph TB
     Analytics --> Processing[Data Processing]
     Analytics --> Storage[Data Storage]
     Analytics --> Visualization[Visualization]
-    
+
     DataCollection --> SyncData[Sync Operations<br/>- Success/failure rates<br/>- Processing times<br/>- Item counts]
     DataCollection --> SystemData[System Metrics<br/>- Resource usage<br/>- Performance data<br/>- Error rates]
     DataCollection --> UserData[User Activity<br/>- Dashboard usage<br/>- API calls<br/>- Configuration changes]
-    
+
     Processing --> Aggregation[Data Aggregation<br/>- Time-based grouping<br/>- Provider analysis<br/>- Trend calculation]
     Processing --> Calculation[Metric Calculation<br/>- Success rates<br/>- Performance metrics<br/>- Error analysis]
-    
+
     Storage --> Database[(SQLite Database<br/>- Historical data<br/>- Aggregated metrics<br/>- Configuration)]
     Storage --> Cache[Memory Cache<br/>- Real-time data<br/>- Performance optimization<br/>- Quick access]
-    
+
     Visualization --> Dashboard[Web Dashboard<br/>- Charts and graphs<br/>- Real-time updates<br/>- Interactive elements]
     Visualization --> API[API Endpoints<br/>- JSON responses<br/>- Filtered data<br/>- Pagination]
-    
+
     style Analytics fill:#4CAF50
     style DataCollection fill:#2196F3
     style Processing fill:#FF9800
@@ -574,137 +492,70 @@ graph TB
     style Visualization fill:#607D8B
 ```
 
-### Get Analytics Overview
+### Get Sync Statistics
 ```http
-GET /api/analytics/overview
+GET /api/stats/sync
 ```
-
-**Query Parameters:**
-- `time_range`: `1h`, `24h`, `7d`, `30d` (default: `24h`)
 
 **Response:**
 ```json
 {
-  "total_items": 1500,
+  "total_processed": 1500,
+  "successful_items": 1400,
+  "total_requested": 600,
+  "total_errors": 12,
   "success_rate": 95.2,
-  "avg_processing_time": 2.3,
-  "active_sync": false,
-  "total_sync_operations": 12,
-  "total_errors": 8,
-  "last_sync_time": "2024-01-15T10:30:00Z",
-  "time_range": "24h",
-  "provider_breakdown": {
-    "imdb": {"items": 800, "success_rate": 96.5},
-    "trakt": {"items": 500, "success_rate": 94.0},
-    "letterboxd": {"items": 200, "success_rate": 95.0}
+  "duplicates_in_current_sync": 0,
+  "last_updated": "2024-01-15T10:30:00Z",
+  "breakdown": {
+    "requested": 600,
+    "available": 800,
+    "other": 100
   }
 }
 ```
 
-### Get Comprehensive Analytics
+### Get Data Quality
 ```http
-GET /api/analytics
+GET /api/stats/data-quality
 ```
-
-**Query Parameters:**
-- `time_range`: `1h`, `24h`, `7d`, `30d` (default: `24h`)
-- `category`: `all`, `sync`, `fetching`, `matching`, `scraping` (default: `all`)
 
 **Response:**
 ```json
 {
-  "overview": {
-    "total_items": 1500,
-    "success_rate": 95.2,
-    "avg_processing_time": 2.3
-  },
-  "sync_analytics": {
-    "total_operations": 12,
-    "successful_operations": 11,
-    "failed_operations": 1,
-    "avg_duration_seconds": 120
-  },
-  "fetching_analytics": {
-    "total_fetches": 36,
-    "successful_fetches": 34,
-    "failed_fetches": 2,
-    "avg_fetch_time_seconds": 15.5
-  },
-  "matching_analytics": {
-    "perfect_matches": 450,
-    "partial_matches": 45,
-    "failed_matches": 5,
-    "average_score": 0.92
-  },
-  "scraping_analytics": {
-    "total_scrapes": 24,
-    "successful_scrapes": 23,
-    "failed_scrapes": 1,
-    "avg_scrape_time_seconds": 8.2
-  }
+  "total_raw_items": 1620,
+  "total_unique_items": 1500,
+  "duplicates_found": 120,
+  "status_breakdown": {"requested": 600, "available": 800, "error": 12},
+  "unique_success_count": 1400,
+  "unique_failure_count": 12,
+  "success_rate": 95.2,
+  "most_duplicated": []
 }
 ```
 
-### Get Media Addition Analytics
+### Get Status Breakdown
 ```http
-GET /api/analytics/media-additions
+GET /api/stats/status-breakdown
 ```
-
-Returns data about media items added over time.
 
 **Response:**
 ```json
 {
-  "time_series": [
-    {
-      "timestamp": "2024-01-15T10:00:00Z",
-      "items_requested": 25,
-      "items_available": 200,
-      "items_failed": 0
-    },
-    {
-      "timestamp": "2024-01-15T11:00:00Z",
-      "items_requested": 30,
-      "items_available": 180,
-      "items_failed": 2
-    }
-  ],
-  "total_requested": 1500,
-  "total_available": 12000,
-  "total_failed": 50
+  "successful": {"count": 1400, "statuses": ["requested", "available", "already_requested"]},
+  "failed": {"count": 12, "statuses": ["error"]},
+  "other": {"count": 88, "statuses": ["skipped", "not_found"]}
 }
 ```
 
-### Get Source Distribution
+### Get Sync History Statistics
 ```http
-GET /api/analytics/source-distribution
+GET /api/sync-history/stats
 ```
 
-Returns distribution of media by source (IMDb, Trakt, etc.).
+Returns aggregate statistics over recorded sync sessions (sessions, items,
+success and failure buckets).
 
-**Response:**
-```json
-{
-  "distribution": {
-    "imdb": {
-      "count": 800,
-      "percentage": 53.3,
-      "success_rate": 96.5
-    },
-    "trakt": {
-      "count": 500,
-      "percentage": 33.3,
-      "success_rate": 94.0
-    },
-    "letterboxd": {
-      "count": 200,
-      "percentage": 13.3,
-      "success_rate": 95.0
-    }
-  },
-  "total_items": 1500
-}
-```
 
 ## ⚙️ Configuration Management
 
@@ -917,7 +768,7 @@ data: {"timestamp": "2024-01-15T10:30:10Z", "level": "INFO", "message": "Found 2
 
 ## 🔧 Integration Examples
 
-### Python Integration
+### Python Client Example
 ```python
 import requests
 import json
@@ -926,12 +777,12 @@ class ListSyncClient:
     def __init__(self, base_url="http://localhost:4222/api"):
         self.base_url = base_url
         self.session = requests.Session()
-    
+
     def get_system_health(self):
         """Get system health status"""
         response = self.session.get(f"{self.base_url}/system/health")
         return response.json()
-    
+
     def add_list(self, list_type, list_id, description=None):
         """Add a new list"""
         data = {
@@ -942,17 +793,17 @@ class ListSyncClient:
         }
         response = self.session.post(f"{self.base_url}/lists", json=data)
         return response.json()
-    
+
     def trigger_sync(self, dry_run=False):
         """Trigger manual sync"""
         data = {"dry_run": dry_run}
         response = self.session.post(f"{self.base_url}/sync/trigger", json=data)
         return response.json()
-    
+
     def get_analytics(self, time_range="24h"):
         """Get analytics data"""
         params = {"time_range": time_range}
-        response = self.session.get(f"{self.base_url}/analytics/overview", params=params)
+        response = self.session.get(f"{self.base_url}/stats/sync", params=params)
         return response.json()
 
 # Usage example
@@ -981,7 +832,7 @@ class ListSyncAPI {
     constructor(baseURL = 'http://localhost:4222/api') {
         this.baseURL = baseURL;
     }
-    
+
     async request(endpoint, options = {}) {
         const url = `${this.baseURL}${endpoint}`;
         const response = await fetch(url, {
@@ -991,52 +842,52 @@ class ListSyncAPI {
             },
             ...options
         });
-        
+
         if (!response.ok) {
             throw new Error(`HTTP error! status: ${response.status}`);
         }
-        
+
         return response.json();
     }
-    
+
     async getSystemHealth() {
         return this.request('/system/health');
     }
-    
+
     async getLists() {
         return this.request('/lists');
     }
-    
+
     async addList(listData) {
         return this.request('/lists', {
             method: 'POST',
             body: JSON.stringify(listData)
         });
     }
-    
+
     async triggerSync(options = {}) {
         return this.request('/sync/trigger', {
             method: 'POST',
             body: JSON.stringify(options)
         });
     }
-    
+
     async getAnalytics(timeRange = '24h') {
         return this.request(`/analytics/overview?time_range=${timeRange}`);
     }
-    
+
     async streamLogs() {
         const response = await fetch(`${this.baseURL}/logs/stream`);
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
-        
+
         while (true) {
             const { done, value } = await reader.read();
             if (done) break;
-            
+
             const chunk = decoder.decode(value);
             const lines = chunk.split('\n');
-            
+
             for (const line of lines) {
                 if (line.startsWith('data: ')) {
                     const data = JSON.parse(line.slice(6));
@@ -1097,8 +948,8 @@ curl -X POST http://localhost:4222/api/sync/trigger \
   -H "Content-Type: application/json" \
   -d '{"dry_run": false}'
 
-# Get analytics
-curl "http://localhost:4222/api/analytics/overview?time_range=24h"
+# Get sync statistics
+curl http://localhost:4222/api/stats/sync
 
 # Get sync status
 curl http://localhost:4222/api/sync/status
@@ -1220,7 +1071,7 @@ Returns items that were requested in Seerr.
 
 ## 📁 Response Formats
 
-### Standard Success Response 
+### Standard Success Response
 ```json
 {
   "success": true,

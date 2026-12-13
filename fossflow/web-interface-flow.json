@@ -3,8 +3,8 @@
   "i": [
     ["User", "user", "Dashboard operator"],
     ["Nuxt 3 Frontend", "web", "Vue 3 web application"],
-    ["FastAPI Backend", "api", "REST API server"],
-    ["Core Sync Service", "server", "Python sync engine"],
+    ["Go Service", "api", "API + embedded UI on 4222"],
+    ["Sync Engine", "server", "In-process Go engine"],
     ["SQLite Database", "storage", "Persistent data store"],
     ["Overseerr API", "queue", "Media request service"]
   ],
@@ -16,4 +16,3 @@
   ],
   "_": { "f": "compact", "v": "1.0" }
 }
-

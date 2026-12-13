@@ -1,51 +1,52 @@
 # data-layer Specification
 
 ## Purpose
-TBD - created by archiving change enforce-data-layer-boundary. Update Purpose after archive.
+
+Keep all SQLite access inside `backend/internal/store` so the rest of the service uses named operations.
+
 ## Requirements
-### Requirement: All application database access is mediated by the data layer
+### Requirement: All application database access is mediated by the store
 
-Modules outside `list_sync/database.py` SHALL NOT open connections to the application database or execute SQL against it; they SHALL call named functions in the data layer.
+Packages outside `backend/internal/store` SHALL NOT open connections to the application database or execute SQL against it; they SHALL call store methods.
 
-#### Scenario: No raw connections in the HTTP layer
+#### Scenario: No raw connections outside the store
 
-- **WHEN** searching non-DAL application modules for `sqlite3.connect` against `DB_FILE`
-- **THEN** no matches remain in `api_server.py` or other non-DAL modules
+- **WHEN** searching non-store packages for `sql.Open` or `database/sql` usage against the application database
+- **THEN** no matches exist outside `backend/internal/store`
 
 #### Scenario: No inline SQL in handlers
 
 - **WHEN** reading route handlers
-- **THEN** persistence is performed by calling DAL functions, not by building SQL inline
+- **THEN** persistence is performed by calling store methods, not by building SQL inline
 
 ### Requirement: A single canonical list-id normalizer
 
-The application SHALL have exactly one `normalize_list_id` implementation, in the data layer, and all callers SHALL use it.
+The store SHALL have exactly one list-ID normalizer, and all callers SHALL use it.
 
 #### Scenario: Duplicate normalizer removed
 
-- **WHEN** searching the codebase for `def normalize_list_id`
-- **THEN** exactly one definition exists (in `list_sync/database.py`) and `api_server.py` imports it
+- **WHEN** searching the codebase for the list-ID normalization helper
+- **THEN** exactly one definition exists (in the store) and the API and import paths call it
 
 #### Scenario: Identifiers normalize consistently
 
 - **WHEN** a list is looked up using either a bare id or a pasted URL
-- **THEN** both forms resolve to the same stored row regardless of which module performs the lookup
+- **THEN** both forms resolve to the same stored row regardless of which package performs the lookup
 
 ### Requirement: Consistent connection and transaction handling
 
-The data layer SHALL provide a shared connection/transaction helper so commit, rollback, and close behavior is applied uniformly.
+The store SHALL provide shared helpers so commit, rollback, and close behavior is applied uniformly.
 
 #### Scenario: Failures roll back
 
-- **WHEN** a DAL mutation raises partway through
-- **THEN** the transaction is rolled back and the connection is closed, without leaving a partially written row
+- **WHEN** a store mutation fails partway through
+- **THEN** the transaction is rolled back and rows are not partially written
 
-### Requirement: Behavior-preserving migration
+### Requirement: Schema changes are idempotent
 
-Moving SQL into the data layer SHALL NOT change query results; each migrated query SHALL return the same data as before.
+Schema DDL SHALL be applied when the store opens, using `CREATE TABLE IF NOT EXISTS` / guarded `ALTER` so an existing database upgrades in place.
 
-#### Scenario: Migrated query returns identical results
+#### Scenario: Existing database opens
 
-- **WHEN** a handler's inline SQL is replaced by a DAL function
-- **THEN** tests over representative data show the same rows, ordering, and field values as before
-
+- **WHEN** the service starts against a database created by an older release
+- **THEN** the missing tables, columns and indexes are created without losing data

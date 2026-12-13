@@ -2,14 +2,14 @@
   "t": "API Gateway Architecture",
   "i": [
     ["API Client", "user", "External request source"],
-    ["FastAPI Gateway", "api", "Request router and validator"],
-    ["Auth Middleware", "security", "API key validation"],
+    ["Go HTTP Gateway", "api", "Request router and decoder"],
+    ["Auth Middleware", "security", "Bearer, forward-auth or OIDC"],
     ["System Routes", "server", "Health and status endpoints"],
     ["List Routes", "storage", "List CRUD operations"],
     ["Sync Routes", "function", "Sync trigger endpoints"],
-    ["Analytics Routes", "monitor", "Stats and metrics"],
+    ["Stats Routes", "monitor", "Sync history and statistics"],
     ["SQLite Database", "storage", "Data persistence layer"],
-    ["Core Sync Engine", "server", "Python sync service"]
+    ["Sync Engine", "server", "In-process Go sync service"]
   ],
   "v": [
     [
@@ -19,4 +19,3 @@
   ],
   "_": { "f": "compact", "v": "1.0" }
 }
-

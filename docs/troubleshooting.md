@@ -23,41 +23,41 @@ This comprehensive troubleshooting guide helps you diagnose and resolve common i
 ```mermaid
 flowchart TD
     Start[Problem with ListSync?] --> CheckType{What's the issue?}
-    
+
     CheckType -->|Can't access dashboard| WebIssue[Web Interface Problem]
     CheckType -->|Sync not working| SyncIssue[Sync Problem]
     CheckType -->|Can't connect| ConnIssue[Connection Problem]
     CheckType -->|Slow performance| PerfIssue[Performance Problem]
     CheckType -->|Container issues| DockerIssue[Docker Problem]
-    
-    WebIssue --> CheckPort{Port 3222 accessible?}
+
+    WebIssue --> CheckPort{Port 4222 accessible?}
     CheckPort -->|No| FixPort[Check port mapping<br/>& firewall]
     CheckPort -->|Yes| CheckContainer{Container running?}
-    CheckContainer -->|No| StartContainer[Start container:<br/>docker-compose up -d]
+    CheckContainer -->|No| StartContainer[Start container:<br/>docker compose up -d]
     CheckContainer -->|Yes| CheckLogs[Check frontend logs]
-    
+
     SyncIssue --> CheckLists{Lists configured?}
     CheckLists -->|No| AddLists[Add lists via<br/>web UI or .env]
     CheckLists -->|Yes| CheckOverseerr{Seerr connected?}
     CheckOverseerr -->|No| FixConnection[Fix connection<br/>see Connection Problems]
     CheckOverseerr -->|Yes| CheckItems[Check for errors<br/>in specific items]
-    
+
     ConnIssue --> TestAPI{API responds?}
     TestAPI -->|No| CheckService[Check if services<br/>are running]
     TestAPI -->|Yes| CheckCreds{Credentials valid?}
     CheckCreds -->|No| UpdateCreds[Update API key<br/>and URL in .env]
     CheckCreds -->|Yes| CheckNetwork[Check network<br/>& firewall settings]
-    
+
     PerfIssue --> CheckResources{High resource usage?}
     CheckResources -->|Yes| OptimizeResources[Reduce sync interval<br/>or list sizes]
     CheckResources -->|No| CheckDatabase[Check database<br/>for issues]
-    
+
     DockerIssue --> CheckDocker{Docker running?}
     CheckDocker -->|No| StartDocker[Start Docker service]
     CheckDocker -->|Yes| CheckImages{Images available?}
-    CheckImages -->|No| PullImages[Pull images:<br/>docker-compose pull]
+    CheckImages -->|No| PullImages[Pull images:<br/>docker compose pull]
     CheckImages -->|Yes| CheckLogs[Check container logs]
-    
+
     style Start fill:#4CAF50
     style FixPort fill:#2196F3
     style StartContainer fill:#2196F3
@@ -76,10 +76,10 @@ Run these quick checks to identify the issue category:
 curl http://localhost:4222/api/system/health
 
 # 2. Check Docker containers (if using Docker)
-docker-compose ps
+docker compose ps
 
 # 3. Check logs for errors
-docker-compose logs --tail=50 listsync-full
+docker compose logs --tail=50 listsync-full
 
 # 4. Verify Seerr connection
 curl -H "X-Api-Key: your-api-key" http://your-overseerr-url/api/v1/status
@@ -90,9 +90,9 @@ curl -H "X-Api-Key: your-api-key" http://your-overseerr-url/api/v1/status
 | Component | Healthy | Unhealthy | Check Command |
 |-----------|---------|-----------|---------------|
 | **Database** | ✅ Connected | ❌ Connection failed | `curl localhost:4222/api/system/health` |
-| **Process** | ✅ Running | ❌ Not running | `docker-compose ps` |
+| **Process** | ✅ Running | ❌ Not running | `docker compose ps` |
 | **Seerr** | ✅ Connected | ❌ Connection failed | `curl -H "X-Api-Key: key" http://overseerr-url/api/v1/status` |
-| **Web UI** | ✅ Accessible | ❌ Not loading | `curl -I localhost:3222` |
+| **Web UI** | ✅ Accessible | ❌ Not loading | `curl -I localhost:4222` |
 | **API** | ✅ Responding | ❌ Not responding | `curl localhost:4222/api/system/health` |
 
 ## 🚨 Common Issues
@@ -116,14 +116,14 @@ curl -H "X-Api-Key: your-api-key" http://your-overseerr-url/api/v1/status
 # Verify lists are configured
 echo $IMDB_LISTS
 echo $TRAKT_LISTS
-echo $LETTERBOXD_LISTS
+echo $ANILIST_LISTS
 
 # Check .env file
-cat .env | grep -E "(IMDB|TRAKT|LETTERBOXD|MDBLIST|STEVENLU)_LISTS"
+cat .env | grep -E "(IMDB|TRAKT|ANILIST|STEVENLU|TMDB)_LISTS"
 ```
 
 **2. Add Lists via Web Interface**
-- Go to http://localhost:3222/dashboard/lists
+- Go to http://localhost:4222/dashboard/lists
 - Click "Add New List"
 - Enter your list details
 - Save configuration
@@ -135,7 +135,7 @@ IMDB_LISTS=top,boxoffice
 TRAKT_SPECIAL_LISTS=trending:movies
 
 # Restart container
-docker-compose restart
+docker compose restart
 ```
 
 **4. Verify Database**
@@ -175,15 +175,15 @@ OVERSEERR_4K=false  # or true
 
 # Test with different 4K setting
 # Edit .env and restart
-docker-compose restart
+docker compose restart
 ```
 
 **3. Clear Cache and Retry**
 ```bash
 # Restart with fresh data
-docker-compose down
+docker compose down
 docker volume prune
-docker-compose up -d
+docker compose up -d
 
 # Or clear specific cache
 rm -rf data/cache/*
@@ -206,7 +206,6 @@ sqlite3 data/list_sync.db "SELECT title, status, last_synced FROM synced_items O
 - Rate limiting from list providers
 - Memory issues causing crashes
 - Network timeouts
-- Selenium/browser crashes
 - Database locks
 
 #### Solutions
@@ -214,15 +213,15 @@ sqlite3 data/list_sync.db "SELECT title, status, last_synced FROM synced_items O
 **1. Check for Rate Limiting**
 ```bash
 # Look for rate limit messages in logs
-docker-compose logs | grep -i "rate\|limit\|429"
+docker compose logs | grep -i "rate\|limit\|429"
 
 # Check provider-specific logs
-docker-compose logs | grep -i "imdb\|trakt\|letterboxd"
+docker compose logs | grep -i "imdb\|trakt\|anilist\|tmdb"
 ```
 
 **2. Increase Memory Allocation**
 ```yaml
-# In docker-compose.yml
+# In docker compose.yml
 services:
   listsync-full:
     mem_limit: 2g
@@ -234,8 +233,8 @@ services:
 # Reduce special list limits
 TRAKT_SPECIAL_ITEMS_LIMIT=20  # Lower from default 50
 
-# Reduce parallel workers
-MAX_WORKERS=2  # Lower from default 4
+# Increase the sync interval so syncs overlap less
+SYNC_INTERVAL=24
 ```
 
 **4. Check Resource Usage**
@@ -256,29 +255,29 @@ df -h
 ```mermaid
 flowchart TD
     Start[Cannot Connect to Seerr] --> TestURL{Can you access<br/>Seerr URL<br/>in browser?}
-    
+
     TestURL -->|No| CheckOverseerr[Seerr is down<br/>or URL is wrong]
     TestURL -->|Yes| TestAPI{Does API<br/>endpoint work?}
-    
+
     TestAPI -->|No| CheckAPIKey{Is API key valid?}
     TestAPI -->|Yes| CheckFromContainer{Can container<br/>reach Seerr?}
-    
+
     CheckAPIKey -->|No| GetNewKey[Get new API key from<br/>Seerr Settings]
     CheckAPIKey -->|Yes| CheckFormat{Is URL format<br/>correct?}
-    
+
     CheckFormat -->|No| FixFormat[Add http:// or https://<br/>Remove trailing slash]
     CheckFormat -->|Yes| CheckNetwork[Check network<br/>& firewall]
-    
+
     CheckFromContainer -->|No| FixDockerNet[Check Docker network<br/>Use container name<br/>or host.docker.internal]
     CheckFromContainer -->|Yes| Success[Connection OK!<br/>Check other issues]
-    
+
     CheckOverseerr --> FixOverseerr[Start Seerr<br/>Verify URL in .env]
     GetNewKey --> UpdateEnv[Update .env with<br/>new API key]
     FixFormat --> UpdateEnv
-    UpdateEnv --> Restart[Restart ListSync<br/>docker-compose restart]
+    UpdateEnv --> Restart[Restart ListSync<br/>docker compose restart]
     FixDockerNet --> Restart
     CheckNetwork --> ContactAdmin[Contact network admin<br/>or check firewall rules]
-    
+
     style Start fill:#f44336
     style Success fill:#4CAF50
     style GetNewKey fill:#2196F3
@@ -362,7 +361,7 @@ netstat -tlnp | grep 5055
 ### Web Interface Not Loading
 
 #### Symptoms
-- http://localhost:3222 not accessible
+- http://localhost:4222 not accessible
 - "Connection refused" in browser
 - Blank page or loading indefinitely
 - 502 Bad Gateway error
@@ -371,41 +370,41 @@ netstat -tlnp | grep 5055
 
 **1. Check Container Status**
 ```bash
-docker-compose ps
+docker compose ps
 # Should show "Up" status for listsync-full
 
 # Check container logs
-docker-compose logs listsync-full
+docker compose logs listsync-full
 ```
 
 **2. Check Port Mapping**
 ```bash
 # Verify ports are exposed
-docker-compose config | grep -A5 ports
+docker compose config | grep -A5 ports
 
 # Check if port is in use
-netstat -tlnp | grep :3222
+netstat -tlnp | grep :4222
 
 # Test port accessibility
-curl -I http://localhost:3222
+curl -I http://localhost:4222
 ```
 
 **3. Check Frontend Logs**
 ```bash
 # Look for frontend startup issues
-docker-compose logs listsync-full | grep -i frontend
-docker-compose logs listsync-full | grep -i nuxt
-docker-compose logs listsync-full | grep -i error
+docker compose logs listsync-full | grep -i frontend
+docker compose logs listsync-full | grep -i nuxt
+docker compose logs listsync-full | grep -i error
 ```
 
 **4. Restart Container**
 ```bash
 # Restart specific container
-docker-compose restart listsync-full
+docker compose restart listsync-full
 
 # Or restart all services
-docker-compose down
-docker-compose up -d
+docker compose down
+docker compose up -d
 ```
 
 **5. Check Resource Usage**
@@ -425,45 +424,45 @@ df -h
 ```mermaid
 flowchart TD
     Start[Sync Not Working] --> CheckStatus{Check sync status<br/>in dashboard}
-    
+
     CheckStatus -->|No lists| NoLists[No lists configured]
     CheckStatus -->|Lists fetching fails| FetchFail[List fetch failure]
     CheckStatus -->|Items not requesting| RequestFail[Request failure]
     CheckStatus -->|Everything available| AlreadyAvail[Items already available]
-    
+
     NoLists --> AddLists[Add lists via:<br/>1. Web UI Dashboard<br/>2. Environment variables<br/>3. API]
-    
+
     FetchFail --> CheckAccess{Can you access<br/>list URL manually?}
     CheckAccess -->|No| ListPrivate[List is private<br/>or deleted]
     CheckAccess -->|Yes| CheckFormat{Is list ID<br/>format correct?}
     CheckFormat -->|No| FixFormat[Check documentation<br/>for correct format]
-    CheckFormat -->|Yes| CheckSelenium[Check Selenium/Chrome<br/>in container logs]
-    
+    CheckFormat -->|Yes| CheckLogs2[Check service logs<br/>for provider errors]
+
     RequestFail --> CheckOverseerr{Seerr<br/>connected?}
     CheckOverseerr -->|No| FixOverseerr[Fix Seerr connection<br/>See Connection Problems]
     CheckOverseerr -->|Yes| CheckMatching{Items found<br/>in Seerr?}
     CheckMatching -->|No| MatchingIssue[Title matching issue<br/>Check year/title format]
     CheckMatching -->|Yes| CheckLogs[Check logs for<br/>specific errors]
-    
+
     AlreadyAvail --> VerifyOverseerr[Check items in<br/>Seerr directly]
     VerifyOverseerr --> TrueAvail{Actually available?}
     TrueAvail -->|Yes| Working[Working as expected!<br/>Items already in library]
-    TrueAvail -->|No| ClearCache[Clear cache:<br/>docker-compose restart]
-    
+    TrueAvail -->|No| ClearCache[Clear cache:<br/>docker compose restart]
+
     ListPrivate --> MakePublic[Make list public<br/>or use different list]
     FixFormat --> RetrySync[Retry sync operation]
-    CheckSelenium --> RestartContainer[Restart container<br/>to reset Selenium]
-    MatchingIssue --> EnableDebug[Enable debug logging:<br/>LOG_LEVEL=DEBUG]
+    CheckLogs2 --> RestartContainer[Restart the service<br/>after fixing input]
+    MatchingIssue --> EnableDebug[Inspect sync history<br/>and service logs]
     CheckLogs --> FixIssues[Fix specific errors<br/>from logs]
     ClearCache --> RetrySync
-    
+
     AddLists --> RetrySync
     MakePublic --> RetrySync
     RestartContainer --> RetrySync
     EnableDebug --> RetrySync
     FixIssues --> RetrySync
     RetrySync --> Success[Sync working!]
-    
+
     style Start fill:#FF9800
     style Success fill:#4CAF50
     style Working fill:#4CAF50
@@ -486,7 +485,6 @@ flowchart TD
 https://www.imdb.com/chart/top
 https://www.imdb.com/list/ls123456789
 https://trakt.tv/lists/123456
-https://letterboxd.com/username/list-name
 ```
 
 **2. Verify List IDs**
@@ -501,28 +499,20 @@ TRAKT_LISTS=123456               # ✅ Numeric ID
 TRAKT_SPECIAL_LISTS=trending:movies  # ✅ Special format
 ```
 
-**3. Check for Browser Issues**
+**3. Check Provider Errors**
 ```bash
-# Look for Selenium errors
-docker-compose logs | grep -i "selenium\|chrome\|webdriver"
-
-# Check Chrome installation in container
-docker exec -it listsync-full google-chrome --version
+# Look for provider errors in the service log
+docker compose logs | grep -iE "imdb|trakt|anilist|tmdb|error"
 ```
 
 **4. Test Individual Providers**
 ```bash
-# Test IMDb provider
-docker exec -it listsync-full python -c "
-from list_sync.providers.imdb import fetch_imdb_list
-print(fetch_imdb_list('top'))
-"
+# Ask the API for one list's items; a 4xx/5xx response includes the reason.
+curl -s "http://localhost:4222/api/lists/imdb/top/items" | head -c 500
 
-# Test Trakt provider
-docker exec -it listsync-full python -c "
-from list_sync.providers.trakt import fetch_trakt_list
-print(fetch_trakt_list('123456'))
-"
+# Or re-trigger a sync for the configured lists
+curl -fsS -X POST -H "Authorization: Bearer $LISTS_SYNC_API_TOKEN" \
+  http://localhost:4222/api/sync/trigger
 ```
 
 ### Slow Sync Performance
@@ -585,40 +575,29 @@ sqlite3 data/list_sync.db "PRAGMA database_list;"
 - Note any differences in title format
 - Check if items exist in Seerr database
 
-**2. Enable Debug Logging**
+**2. Inspect the Sync Log**
 ```bash
-# Add to .env
-LOG_LEVEL=DEBUG
-VERBOSE_LOGGING=true
+# The service logs matching details at INFO
+docker compose logs | grep -i "matching\|similarity"
 
-# Restart and check logs for matching details
-docker-compose restart
-docker-compose logs | grep -i "matching\|similarity"
+# Or review the session in sync history
+curl -s http://localhost:4222/api/sync-history | head -c 500
 ```
 
 **3. Check Year Matching**
 ```bash
 # Look for year-related matching problems
-docker-compose logs | grep -i "year"
+docker compose logs | grep -i "year"
 
-# Check if year data is available
-docker exec -it listsync-full python -c "
-from list_sync.providers.imdb import fetch_imdb_list
-items = fetch_imdb_list('top')
-for item in items[:5]:
-    print(f'{item[\"title\"]} ({item.get(\"year\", \"No year\")})')
-"
+# Inspect the items the provider returned, with their years
+curl -s "http://localhost:4222/api/lists/imdb/top/items" | head -c 500
 ```
 
-**4. Test Search Algorithm**
+**4. Test Search Matching**
 ```bash
-# Test search with specific titles
-docker exec -it listsync-full python -c "
-from list_sync.api.overseerr import OverseerrClient
-client = OverseerrClient('http://overseerr:5055', 'your-api-key', '1')
-result = client.search_media('The Shawshank Redemption', 'movie', 1994)
-print(result)
-"
+# Search Seerr through ListSync's cached users/status endpoints and compare
+curl -s "http://localhost:4222/api/overseerr/status"
+docker compose logs | grep -iE "match|similarity|threshold"
 ```
 
 ## ⚡ Performance Problems
@@ -634,7 +613,7 @@ print(result)
 
 **1. Set Memory Limits**
 ```yaml
-# In docker-compose.yml
+# In docker compose.yml
 services:
   listsync-full:
     mem_limit: 1g
@@ -646,20 +625,17 @@ services:
 # Process fewer items at once
 TRAKT_SPECIAL_ITEMS_LIMIT=20
 
-# Reduce parallel workers
-MAX_WORKERS=2
-
 # Increase sync interval
 SYNC_INTERVAL=12
 ```
 
-**3. Clear Browser Cache**
+**3. Clear Image Cache**
 ```bash
-# Restart container to clear browser cache
-docker-compose restart
+# Restart container to clear in-memory caches
+docker compose restart
 
-# Or clear specific cache directories
-docker exec -it listsync-full rm -rf /tmp/.com.google.Chrome*
+# Or clear the image cache from the API
+curl -X DELETE http://localhost:4222/api/images/cache/cleanup
 ```
 
 **4. Monitor Memory Usage**
@@ -684,7 +660,7 @@ docker exec -it listsync-full ps aux --sort=-%mem
 **1. Check for Infinite Loops**
 ```bash
 # Look for repeated error messages
-docker-compose logs --tail=100 | grep -E "(ERROR|WARNING)" | sort | uniq -c
+docker compose logs --tail=100 | grep -E "(ERROR|WARNING)" | sort | uniq -c
 
 # Check for stuck processes
 docker exec -it listsync-full ps aux
@@ -698,8 +674,7 @@ SYNC_INTERVAL=24
 # Use fewer lists
 IMDB_LISTS=top  # Start with minimal lists
 
-# Reduce parallel processing
-MAX_WORKERS=1
+# Start with fewer lists
 ```
 
 **3. Check for Resource Contention**
@@ -790,7 +765,7 @@ dmesg | grep -i error
 ```bash
 # Test API directly
 curl http://localhost:4222/api/system/health
-curl http://localhost:4222/api/analytics/overview
+curl http://localhost:4222/api/stats/sync
 
 # Check API response times
 curl -w "@curl-format.txt" -o /dev/null -s http://localhost:4222/api/system/health
@@ -799,10 +774,10 @@ curl -w "@curl-format.txt" -o /dev/null -s http://localhost:4222/api/system/heal
 **3. Restart Frontend**
 ```bash
 # Restart container
-docker-compose restart listsync-full
+docker compose restart listsync-full
 
 # Or restart just the frontend
-docker-compose restart listsync-full
+docker compose restart listsync-full
 ```
 
 **4. Check Data Consistency**
@@ -835,13 +810,13 @@ curl http://localhost:4222/api/processed | jq '.total_items'
 curl http://localhost:4222/api/logs/stream
 
 # Check for SSE errors in logs
-docker-compose logs | grep -i "sse\|websocket\|stream"
+docker compose logs | grep -i "sse\|websocket\|stream"
 ```
 
 **3. Check CORS Settings**
 ```bash
 # Verify CORS configuration
-CORS_ALLOWED_ORIGINS=http://localhost:3222
+CORS_ALLOWED_ORIGINS=http://localhost:4222
 CORS_ALLOWED_METHODS=GET,POST,PUT,DELETE,OPTIONS
 CORS_ALLOWED_HEADERS=Content-Type,Authorization,X-Requested-With
 ```
@@ -874,13 +849,12 @@ sudo iptables -L
 - Ensure no login required
 - Check if list is still accessible
 
-**2. Check for CAPTCHA**
+**2. Check for Blocked Requests**
 ```bash
-# Look for CAPTCHA-related messages
-docker-compose logs | grep -i "captcha\|verification"
+# Look for upstream status errors in the log
+docker compose logs | grep -iE "status|403|429|blocked"
 
-# Check if Chrome is being detected
-docker-compose logs | grep -i "bot\|detected"
+# IMDb's HTTP endpoints can rate-limit; wait and retry
 ```
 
 **3. Use Alternative Format**
@@ -896,10 +870,10 @@ IMDB_LISTS=top  # Chart instead of user list
 **4. Check Rate Limiting**
 ```bash
 # Look for rate limit messages
-docker-compose logs | grep -i "rate\|limit\|429"
+docker compose logs | grep -i "rate\|limit\|429"
 
-# Add delays between requests
-IMDB_REQUEST_DELAY=2  # 2 seconds between requests
+# Increase the sync interval so lists are fetched less often
+SYNC_INTERVAL=24
 ```
 
 ### Trakt Lists
@@ -945,46 +919,11 @@ TRAKT_API_KEY=your_trakt_api_key
 TRAKT_CLIENT_ID=your_client_id
 ```
 
-### Letterboxd Lists
+### Letterboxd, MDBList and TVDB Lists
 
-#### Common Issues
-- Watchlist vs regular list confusion
-- User privacy settings
-- Pagination problems
-- Slow loading
-
-#### Solutions
-
-**1. Use Correct Format**
-```bash
-# Regular lists
-LETTERBOXD_LISTS=username/list-name
-
-# Watchlists
-LETTERBOXD_LISTS=username/watchlist
-
-# Check URL format
-# https://letterboxd.com/username/list-name -> use username/list-name
-```
-
-**2. Check List Privacy**
-- Ensure lists are public
-- Test URLs in incognito browser
-- Verify user hasn't changed privacy settings
-
-**3. Handle Pagination**
-```bash
-# Increase pagination limit
-LETTERBOXD_PAGE_LIMIT=20
-
-# Add delays for pagination
-LETTERBOXD_PAGE_DELAY=2
-```
-
-**4. Check for Changes**
-- Verify list still exists
-- Check if user renamed the list
-- Ensure list hasn't been deleted
+These providers are **not supported** in the shipped Go service: they require
+browser automation (Selenium/Chrome), which ListSync no longer includes. Use
+IMDb, Trakt, AniList or TMDB instead.
 
 ## 🐳 Docker-Specific Issues
 
@@ -1001,12 +940,12 @@ LETTERBOXD_PAGE_DELAY=2
 **1. Port Conflicts**
 ```bash
 # Check what's using the port
-sudo netstat -tlnp | grep :3222
+sudo netstat -tlnp | grep :4222
 sudo netstat -tlnp | grep :4222
 
-# Change ports in docker-compose.yml
+# Change ports in docker compose.yml
 ports:
-  - "8080:3222"  # Use different host port
+  - "8080:4222"  # Use different host port
   - "8081:4222"
 ```
 
@@ -1026,10 +965,10 @@ sudo chown -R $USER:$USER .
 **3. Image Issues**
 ```bash
 # Pull latest image
-docker-compose pull
+docker compose pull
 
 # Rebuild if using local build
-docker-compose build --no-cache
+docker compose build --no-cache
 
 # Check available images
 docker images | grep list-sync
@@ -1051,7 +990,7 @@ docker system prune -a
 
 #### Symptoms
 - Container starts then immediately exits
-- Restart loop in docker-compose ps
+- Restart loop in docker compose ps
 - Exit code 1 or 2
 
 #### Debugging
@@ -1059,7 +998,7 @@ docker system prune -a
 **1. Check Exit Codes**
 ```bash
 # Look at container status
-docker-compose ps
+docker compose ps
 
 # Check exit reason
 docker logs listsync-full
@@ -1071,7 +1010,7 @@ docker inspect listsync-full
 **2. Run Interactively**
 ```bash
 # Start container without daemon mode
-docker-compose up
+docker compose up
 
 # Or run bash to debug
 docker run -it --entrypoint bash ghcr.io/kahooli/list-sync:main
@@ -1090,7 +1029,7 @@ free -h
 **4. Check Dependencies**
 ```bash
 # Check if required services are running
-docker-compose ps
+docker compose ps
 
 # Check network connectivity
 docker exec -it listsync-full ping google.com
@@ -1118,7 +1057,7 @@ ls -laZ ./data
 **2. Verify Mount Paths**
 ```bash
 # Check volume configuration
-docker-compose config | grep -A5 volumes
+docker compose config | grep -A5 volumes
 
 # Inspect container mounts
 docker inspect listsync-full | grep -A10 Mounts
@@ -1147,45 +1086,30 @@ sudo setenforce 0
 
 ## 💻 Manual Installation Issues
 
-### Python Version Problems
+### Go Version Problems
 
 #### Error Messages
-- "Python version not supported"
-- "Module not found"
-- "Syntax errors"
+- "go.mod requires go >= 1.27"
+- "undefined: ..." after a partial build
+- "Syntax errors" from an old toolchain
 
 #### Solutions
 
-**1. Check Python Version**
+**1. Check Go Version**
 ```bash
-python3 --version  # Should be 3.12+
-
-# Install newer Python (Ubuntu)
-sudo apt install python3.12 python3.12-venv
-
-# Use specific Python version
-python3.12 -m venv venv
+go version  # Should be 1.27+
 ```
 
-**2. Virtual Environment Issues**
+**2. Use the Module's Toolchain**
 ```bash
-# Recreate virtual environment
-rm -rf venv
-python3 -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
+cd backend
+go build ./...
 ```
 
-**3. Module Import Issues**
+**3. Clean Module Cache**
 ```bash
-# Check installed packages
-pip list
-
-# Reinstall requirements
-pip install -r requirements.txt --force-reinstall
-
-# Check Python path
-python3 -c "import sys; print(sys.path)"
+go clean -modcache
+go mod download
 ```
 
 ### Node.js/Frontend Issues
@@ -1200,10 +1124,10 @@ python3 -c "import sys; print(sys.path)"
 
 **1. Node.js Version**
 ```bash
-node --version  # Should be 18+
+node --version  # Should be 22+
 
 # Install/update Node.js
-curl -fsSL https://deb.nodesource.com/setup_18.x | sudo -E bash -
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
 sudo apt-get install -y nodejs
 ```
 
@@ -1218,114 +1142,57 @@ npm install
 **3. Build Issues**
 ```bash
 # Check build logs
-npm run build 2>&1 | tee build.log
+npm run generate 2>&1 | tee build.log
 
 # Check for specific errors
-npm run build | grep -i error
-
-# Try different Node.js version
-nvm use 18
-npm install
-npm run build
+npm run generate | grep -i error
 ```
 
 ### Chrome/Selenium Issues
 
-#### Error Messages
-- "Chrome not found"
-- "WebDriver errors"
-- "Selenium timeouts"
-- "Chrome crashed"
-
-#### Solutions
-
-**1. Install Chrome**
-```bash
-# Ubuntu/Debian
-wget -q -O - https://dl.google.com/linux/linux_signing_key.pub | sudo apt-key add -
-sudo sh -c 'echo "deb [arch=amd64] http://dl.google.com/linux/chrome/deb/ stable main" >> /etc/apt/sources.list.d/google-chrome.list'
-sudo apt update
-sudo apt install google-chrome-stable
-```
-
-**2. Fix Dependencies**
-```bash
-# Install Chrome dependencies
-sudo apt install libxss1 libappindicator1 libindicator7
-
-# Install additional dependencies
-sudo apt install libnss3 libatk-bridge2.0-0 libdrm2 libxcomposite1 libxdamage1 libxrandr2 libgbm1 libxss1 libasound2
-```
-
-**3. Test Chrome**
-```bash
-# Test headless Chrome
-google-chrome --headless --no-sandbox --disable-gpu --dump-dom https://google.com
-
-# Test with Selenium
-python3 -c "
-from seleniumbase import SB
-with SB(uc=True, headless=True) as sb:
-    sb.open('https://google.com')
-    print('Chrome test successful')
-"
-```
-
-**4. Fix Permission Issues**
-```bash
-# Fix Chrome permissions
-sudo chmod +x /usr/bin/google-chrome
-
-# Fix user permissions
-sudo usermod -a -G audio,video $USER
-```
+ListSync no longer ships a browser. If you migrated from an older release and
+see Chrome/Selenium errors, they come from a stale container image: pull the
+current image (`docker compose pull`) and recreate the container. Letterboxd,
+MDBList and TVDB lists are no longer supported.
 
 ## 🔧 Advanced Debugging
 
 ### Log Analysis
 
 #### Log Levels
-```bash
-# Set log level
-LOG_LEVEL=DEBUG  # DEBUG, INFO, WARNING, ERROR
-
-# Enable verbose logging
-VERBOSE_LOGGING=true
-
-# Enable specific log categories
-LOG_CATEGORIES=sync,providers,api
-```
+The Go service logs at INFO via `log/slog` and writes to stdout. There is no
+runtime log-level environment variable; build a local binary with a lower level
+if you need more detail.
 
 #### Log Analysis Commands
 ```bash
 # View real-time logs
-docker-compose logs -f listsync-full
+docker compose logs -f listsync-full
 
 # Filter by log level
-docker-compose logs listsync-full | grep ERROR
-docker-compose logs listsync-full | grep WARNING
+docker compose logs listsync-full | grep ERROR
+docker compose logs listsync-full | grep WARNING
 
 # Search for specific terms
-docker-compose logs listsync-full | grep -i "overseerr\|sync\|error"
+docker compose logs listsync-full | grep -i "overseerr\|sync\|error"
 
 # Last 100 lines
-docker-compose logs --tail=100 listsync-full
+docker compose logs --tail=100 listsync-full
 
 # Logs from specific time
-docker-compose logs --since="2024-01-15T10:00:00" listsync-full
+docker compose logs --since="2024-01-15T10:00:00" listsync-full
 ```
 
 #### Log File Locations
 ```bash
 # Docker logs
-docker-compose logs listsync-full
+docker compose logs listsync-full
 
-# Application logs
-tail -f data/list_sync.log
+# Application logs (structured stdout)
+docker compose logs listsync-full
 
 # System logs
-journalctl -u listsync-backend -f
-journalctl -u listsync-frontend -f
+journalctl -u listsync -f
 
 # Supervisor logs
 tail -f logs/supervisord.log
@@ -1415,18 +1282,12 @@ iotop
 
 #### Application Profiling
 ```bash
-# Enable performance logging
-PERFORMANCE_LOGGING=true
+# Profile the Go service's HTTP handlers with the standard toolchain:
+# build with `go build` and use `go tool pprof` against a local profile if you
+# have added net/http/pprof; the shipped image does not expose pprof.
 
-# Monitor specific operations
-docker exec -it listsync-full python -c "
-import cProfile
-import pstats
-from list_sync.main import run_sync
-cProfile.run('run_sync()', 'profile.stats')
-p = pstats.Stats('profile.stats')
-p.sort_stats('cumulative').print_stats(10)
-"
+# Watch the sync session timing in the dashboard or API
+curl -s http://localhost:4222/api/sync/status
 ```
 
 ## 🆘 Getting Help
@@ -1438,13 +1299,13 @@ p.sort_stats('cumulative').print_stats(10)
 # System info
 uname -a
 docker --version
-docker-compose --version
+docker compose --version
 
 # Container status
-docker-compose ps
+docker compose ps
 
 # Recent logs
-docker-compose logs --tail=50 listsync-full > listsync-logs.txt
+docker compose logs --tail=50 listsync-full > listsync-logs.txt
 
 # Configuration
 cp .env .env.backup
@@ -1529,7 +1390,7 @@ IMDB_LISTS=top
 ```
 
 ## Steps to Reproduce
-1. Start ListSync with docker-compose up -d
+1. Start ListSync with docker compose up -d
 2. Go to dashboard and click "Sync Now"
 3. See error message
 

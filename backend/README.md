@@ -127,6 +127,29 @@ go run ./cmd/listsync
 On a database whose `lists` table is empty, startup also imports the
 `*_LISTS` settings into it once; a table with rows is left alone.
 
+### Log file
+
+The process logs every record to stdout (the human text format `docker logs`
+shows) and, when the data directory is writable, also to
+`<data>/list_sync.log` in the format the log viewer parses:
+
+```
+2026-01-01 12:00:00,123 - INFO - message
+```
+
+Timestamps are local wall-clock time, which is what the log viewer's parser
+expects. The file rotates at 20 MB, keeping five
+backups (`list_sync.log.1` … `.5`); rotation is checked on every write. If the
+file cannot be opened the service logs a warning and continues with stdout
+only. `/api/logs/*`, `/api/sync-history/{id}/raw-logs` and the `log_file_exists`
+field on the reporting endpoints read this file.
+
+`GET /api/items/enriched` also performs best-effort live TMDB enrichment for the
+current page (poster, rating, overview, genres) when a `tmdb_key` is configured.
+It is bounded to the page, five concurrent lookups, a 2 s per-lookup timeout and
+a 5 s request budget; a missing key or a failed lookup leaves the database-cached
+shape unchanged and a fetched poster is persisted for later requests.
+
 The static frontend is embedded in the binary (`internal/webui`). Running the
 Go service therefore serves the browser app on 4222 as well as the API — no
 separate Nuxt origin, proxy or Node runtime is involved.

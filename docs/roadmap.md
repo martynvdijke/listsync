@@ -12,7 +12,8 @@ This document outlines our plans for future development and features for ListSyn
 
 ### Medium-term Goals
 
-- [x] Integration with Letterboxd
+- [ ] Improve provider coverage for HTTP/JSON sources
+- [ ] Harden the embedded public API for scripted integrations
 
 ### Long-term Goals
 

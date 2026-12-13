@@ -1,44 +1,34 @@
 # api-contract Specification
 
 ## Purpose
-TBD - created by archiving change generated-api-contract. Update Purpose after archive.
+
+Keep the frontend's view of the API consistent with the Go handlers that serve it.
+
 ## Requirements
-### Requirement: TypeScript contract generated from OpenAPI
+### Requirement: Frontend contract is kept in sync with the handlers
 
-Frontend API types SHALL be generated from the backend OpenAPI schema rather than written by hand.
+Changes to a route's path, method, request body or response shape SHALL update the frontend types (`listsync-nuxt/types/api.ts`) and `docs/api-reference.md` in the same change.
 
-#### Scenario: Types are generated
+There is no schema generator at present: the Go handlers are the source of truth and the committed TypeScript types are maintained alongside them.
 
-- **WHEN** the generation command runs against the backend schema
-- **THEN** a TypeScript types artifact is produced covering the API paths and schemas
+#### Scenario: Contract change is reviewed together
 
-#### Scenario: Generated artifact is the source of truth
+- **WHEN** a handler's response shape changes
+- **THEN** the same pull request updates the frontend type and the API reference
 
-- **WHEN** a frontend module needs a response or request type
-- **THEN** it imports the generated type instead of declaring a hand-written shape
+#### Scenario: Stale types are caught in review
 
-### Requirement: Contract drift fails CI
+- **WHEN** a response field used by the frontend is renamed or removed
+- **THEN** the TypeScript change and the handler change appear together, so the compiler surfaces the mismatch
 
-CI SHALL fail when regenerating the types produces a diff against what is committed.
+### Requirement: Frontend uses the typed API layer
 
-#### Scenario: Stale types fail the build
-
-- **WHEN** the backend schema changes and the generated types are not regenerated
-- **THEN** CI detects the diff and fails
-
-#### Scenario: In-sync types pass
-
-- **WHEN** the backend schema and the generated types agree
-- **THEN** the drift check passes
-
-### Requirement: Frontend uses the generated client
-
-The frontend's API calls SHALL be routed through the generated/typed layer so response shapes are checked at build time.
+The frontend's API calls SHALL go through its typed service layer so response shapes are checked at build time.
 
 #### Scenario: Typed call sites
 
 - **WHEN** reading `useApiService()` and the stores
-- **THEN** calls reference generated types and a response-shape mismatch is a type error
+- **THEN** calls reference the declared types and a response-shape mismatch is a type error
 
 ### Requirement: Streaming TODOs resolved
 
@@ -49,35 +39,16 @@ The frontend SHALL either consume the existing SSE/streaming endpoints or explic
 - **WHEN** searching the frontend for `TODO: Enable when backend implements SSE endpoint`
 - **THEN** the TODOs are gone, replaced by working streaming integration or an explicit, dated note explaining the blocker
 
-### Requirement: JSON responses publish a schema
+### Requirement: JSON responses have a documented shape
 
-Backend routes that return JSON to the frontend SHALL declare a Pydantic response model in their
-OpenAPI `responses` mapping, so the generated contract exposes a concrete 200 schema. Declaring the
-model SHALL NOT change runtime serialization.
+Routes that return JSON to the frontend SHALL document their response shape in `docs/api-reference.md`, with a handler test that asserts it.
 
-#### Scenario: Modelled response is no longer empty
+#### Scenario: Documented response
 
-- **WHEN** the OpenAPI schema is exported
-- **THEN** each modelled route's 200 response content references a named component schema instead of
-  an empty schema
+- **WHEN** a route returns JSON
+- **THEN** its response shape is described in the API reference and covered by a test
 
-#### Scenario: Runtime output is unchanged
+#### Scenario: Runtime output is unchanged by documentation
 
-- **WHEN** the existing backend test suite runs after the models are declared
-- **THEN** every check passes and the returned response bodies are unchanged
-
-### Requirement: Frontend response types derive from generated schemas
-
-Once a route publishes a response model, the frontend type for that response SHALL derive from the
-generated contract; the hand-written interface SHALL be replaced by an alias to the generated shape.
-
-#### Scenario: Store consumes the generated type
-
-- **WHEN** reading the store or composable for a modelled endpoint
-- **THEN** its response type resolves to the generated schema rather than the hand-written fallback
-
-#### Scenario: Contract drift stays caught
-
-- **WHEN** types are regenerated from the updated schema and committed
-- **THEN** the CI drift check passes and a later schema change without regeneration still fails it
-
+- **WHEN** the API reference is updated
+- **THEN** no runtime behaviour changes

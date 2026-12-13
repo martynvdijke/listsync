@@ -9,7 +9,7 @@ Welcome to the comprehensive documentation for ListSync - an automated media lis
 # 1. Clone and configure
 git clone https://github.com/KaHooli/list-sync.git
 cd list-sync
-cp envsample.txt .env
+cp .env.example .env
 
 # 2. Edit .env with your details
 OVERSEERR_URL=https://your-overseerr-url.com
@@ -17,10 +17,10 @@ OVERSEERR_API_KEY=your_api_key_here
 IMDB_LISTS=top
 
 # 3. Deploy
-docker-compose up -d
+docker compose up -d
 
 # 4. Access dashboard
-open http://localhost:3222
+open http://localhost:4222
 ```
 
 ## 📚 Documentation Structure
@@ -41,7 +41,7 @@ open http://localhost:3222
 - **[Developer Reference](developer-reference.md)** - Provider API interface, Seerr client, database schema and extension points
 - **[How It Works](how-it-works.md)** - Detailed system workflow and internals
 - **[Advanced Usage](advanced-usage.md)** - Advanced usage patterns and tips
-- **[Go Backend Migration](go-backend-migration.md)** - Phased Python-to-Go backend plan and current status
+- **[Go Backend](go-backend-migration.md)** - How the single Go service is put together
 - **[Roadmap](roadmap.md)** - Project roadmap and planned features
 
 ## 🎯 User Journey Overview
@@ -49,18 +49,18 @@ open http://localhost:3222
 ```mermaid
 flowchart TD
     Start[Want to sync media lists?] --> Choose[Choose your path]
-    
+
     Choose -->|Quick Start| Quick[Quick Start<br/>5 minutes]
     Choose -->|Full Setup| Full[Full Setup<br/>15 minutes]
     Choose -->|Advanced| Advanced[Advanced Setup<br/>30+ minutes]
-    
+
     Quick --> Q1[1. Use Docker Compose]
     Q1 --> Q2[2. Configure .env file]
     Q2 --> Q3[3. Add IMDb Top list]
     Q3 --> Q4[4. Start containers]
-    Q4 --> Q5[5. Access dashboard :3222]
+    Q4 --> Q5[5. Access dashboard :4222]
     Q5 --> Success[✅ Ready to sync!]
-    
+
     Full --> F1[1. Choose deployment method]
     F1 --> F2[2. Configure Seerr connection]
     F2 --> F3[3. Add multiple lists]
@@ -68,14 +68,14 @@ flowchart TD
     F4 --> F5[5. Configure notifications]
     F5 --> F6[6. Test and optimize]
     F6 --> Success
-    
+
     Advanced --> A1[1. Custom deployment]
     A1 --> A2[2. Multi-instance setup]
     A2 --> A3[3. Custom providers]
     A3 --> A4[4. Enterprise features]
     A4 --> A5[5. Monitoring & alerting]
     A5 --> Success
-    
+
     style Start fill:#4CAF50
     style Success fill:#4CAF50
     style Quick fill:#2196F3
@@ -94,9 +94,9 @@ Perfect for personal media server management:
 4. **[Configuration Guide - Basic Setup](configuration.md#basic-home-server-setup)** - Essential configuration
 
 **Quick Reference:**
-- **Dashboard**: http://localhost:3222
-- **API**: http://localhost:4222
-- **Logs**: `docker-compose logs -f`
+- **Dashboard and API**: http://localhost:4222
+- **Health**: http://localhost:4222/api/system/health
+- **Logs**: `docker compose logs -f`
 
 ## 🏢 Power Users & System Administrators
 
@@ -126,20 +126,20 @@ For those wanting to contribute or extend ListSync:
 4. **[Configuration Guide - Advanced](configuration.md)** - Advanced configuration options
 
 **Tech Stack:**
-- **Backend**: Python 3.12+, FastAPI, SeleniumBase
-- **Frontend**: Nuxt 3, Vue 3, TypeScript, Tailwind CSS
-- **Database**: SQLite with auto-migrations
-- **Deployment**: Docker, Docker Compose
+- **Backend**: Go 1.27 (API, sync engine, embedded frontend)
+- **Frontend**: Nuxt 3, Vue 3, TypeScript, Tailwind CSS (statically exported and embedded)
+- **Database**: SQLite, schema owned by the Go service
+- **Deployment**: Docker, Docker Compose (one Go process)
 
 ## 🔧 Common Tasks
 
 ### Quick Actions
 | Task | Command | Documentation |
 |------|---------|---------------|
-| **Start ListSync** | `docker-compose up -d` | [Installation](installation.md) |
-| **View Dashboard** | Open http://localhost:3222 | [User Guide](user-guide.md) |
+| **Start ListSync** | `docker compose up -d` | [Installation](installation.md) |
+| **View Dashboard** | Open http://localhost:4222 | [User Guide](user-guide.md) |
 | **Check Status** | `curl localhost:4222/api/system/health` | [API Reference](api-reference.md) |
-| **View Logs** | `docker-compose logs -f` | [Troubleshooting](troubleshooting.md) |
+| **View Logs** | `docker compose logs -f` | [Troubleshooting](troubleshooting.md) |
 | **Trigger Sync** | Click "Sync Now" in dashboard | [User Guide](user-guide.md) |
 | **Add List** | Use dashboard or edit .env | [User Guide](user-guide.md) |
 
@@ -161,7 +161,6 @@ OVERSEERR_API_KEY=your-api-key
 IMDB_LISTS=top,ls123456789,ur987654321
 TRAKT_LISTS=username/watchlist,username/favorites
 TRAKT_SPECIAL_LISTS=trending:movies,popular:shows
-LETTERBOXD_LISTS=username/watchlist
 SYNC_INTERVAL=12
 OVERSEERR_4K=true
 GOTIFY_URL=https://gotify.example.com
@@ -173,14 +172,20 @@ GOTIFY_URL=https://gotify.example.com
 |----------|------------|----------------|---------------|
 | **IMDb** | Charts, User Lists, Watchlists | `top`, `ls123456789`, `ur987654321` | [Configuration](configuration.md#imdb-lists) |
 | **Trakt** | Lists, Special Collections | `username/list-name`, `trending:movies` | [Configuration](configuration.md#trakt-lists) |
-| **Letterboxd** | User Lists, Watchlists | `username/list-name` | [Configuration](configuration.md#letterboxd-lists) |
-| **MDBList** | User Collections | `username/collection-name` | [Configuration](configuration.md#mdblist-collections) |
+| **AniList** | Anime Lists | `username`, `username/animelist` | [Configuration](configuration.md#anilist-lists) |
+| **TMDB** | Lists | `https://www.themoviedb.org/list/12345` | [Configuration](configuration.md#tmdb-lists) |
 | **Steven Lu** | Popular Movies | `stevenlu` | [Configuration](configuration.md#steven-lu-lists) |
+| **Collections** | Curated Collections | catalogue selection | [Configuration](configuration.md#collections) |
+
+> Letterboxd, MDBList and TVDB lists are no longer supported: they require
+> browser automation, which ListSync no longer ships. `simkl` is configured but
+> its list fetch returns empty by design, because the Simkl API does not expose
+> custom public lists.
 
 ## 🚨 Getting Help
 
 ### Before Asking for Help
-1. **Check the logs**: `docker-compose logs -f`
+1. **Check the logs**: `docker compose logs -f`
 2. **Test basic connectivity**: `curl localhost:4222/api/system/health`
 3. **Review configuration**: Check your `.env` file
 4. **Search documentation**: Use Ctrl+F to search these docs
@@ -193,7 +198,7 @@ GOTIFY_URL=https://gotify.example.com
 ### Common Issues Quick Fix
 | Issue | Quick Fix | Full Guide |
 |-------|-----------|------------|
-| Can't access dashboard | Check port 3222, restart container | [Troubleshooting](troubleshooting.md#web-interface-issues) |
+| Can't access dashboard | Check port 4222, restart container | [Troubleshooting](troubleshooting.md#web-interface-issues) |
 | Sync not working | Check Seerr connection, verify lists | [Troubleshooting](troubleshooting.md#sync-issues) |
 | All items "already available" | Check 4K settings, verify Seerr | [Troubleshooting](troubleshooting.md#already-available-for-everything) |
 | High memory usage | Reduce list limits, increase sync interval | [Troubleshooting](troubleshooting.md#performance-problems) |
@@ -204,7 +209,7 @@ GOTIFY_URL=https://gotify.example.com
 - **Enhanced Web Dashboard**: Modern Nuxt 3 interface with real-time updates
 - **Comprehensive API**: 40+ REST endpoints for full system control
 - **Advanced Analytics**: Detailed sync statistics and performance metrics
-- **Multi-Provider Support**: IMDb, Trakt, Letterboxd, MDBList, Steven Lu
+- **Multi-Provider Support**: IMDb, Trakt, AniList, TMDB, Steven Lu, Collections
 - **Docker Deployment**: One-command setup with Docker Compose
 
 ### Upcoming Features

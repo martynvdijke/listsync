@@ -2,10 +2,10 @@
   "t": "List Processing Pipeline",
   "i": [
     ["Fetch Media", "function", "Initiate list collection"],
-    ["IMDb Provider", "cloud", "Scrape IMDb lists and charts"],
-    ["Trakt Provider", "cloud", "Fetch Trakt watchlists"],
-    ["Letterboxd Provider", "cloud", "Parse Letterboxd pages"],
-    ["MDBList Provider", "cloud", "Query MDBList collections"],
+    ["IMDb Provider", "cloud", "Fetch IMDb lists and charts over HTTP"],
+    ["Trakt Provider", "cloud", "Fetch Trakt watchlists via API"],
+    ["AniList Provider", "cloud", "Query AniList GraphQL"],
+    ["TMDB Provider", "cloud", "Fetch TMDB lists via API"],
     ["Steven Lu Provider", "api", "JSON API for popular movies"],
     ["Collect All Media", "queue", "Aggregate results"],
     ["Deduplicate", "function", "Filter by IMDb ID"],
@@ -19,4 +19,3 @@
   ],
   "_": { "f": "compact", "v": "1.0" }
 }
-

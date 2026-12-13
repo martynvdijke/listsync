@@ -2,14 +2,14 @@
   "t": "Security Architecture",
   "i": [
     ["External Request", "user", "Incoming API call"],
-    ["API Gateway", "api", "Request entry point"],
+    ["HTTP Server", "api", "Request entry point"],
     ["CORS Middleware", "security", "Cross-origin validation"],
-    ["API Key Auth", "security", "Key-based authentication"],
-    ["Input Validation", "function", "Pydantic schema check"],
-    ["Rate Limiter", "security", "Request throttling"],
-    ["Encrypted Storage", "storage", "AES-256 credential store"],
+    ["Auth Mode", "security", "off, forward or OIDC"],
+    ["Input Validation", "function", "Typed JSON decoding"],
+    ["Authorization Gate", "security", "Session or token check"],
+    ["Encrypted Storage", "storage", "Fernet-compatible credential store"],
     ["Secure Env Vars", "cache", "Docker secrets"],
-    ["Sandboxed Chrome", "monitor", "Isolated browser session"]
+    ["Sealed Session Cookie", "monitor", "AES-GCM signed session"]
   ],
   "v": [
     [
@@ -19,4 +19,3 @@
   ],
   "_": { "f": "compact", "v": "1.0" }
 }
-

@@ -41,6 +41,13 @@ type SchedulerOptions struct {
 	// files. Is4K and DefaultUserID therefore come from one place instead of
 	// defaulting per run.
 	RunOptions RunOptions
+
+	// FreshRunOptions, when set, is called immediately before each run (the
+	// initial full sync, every interval/triggered run, and each queued
+	// single-list sync). Its result is used for that run only, so a settings
+	// change takes effect without restarting the process. On error the
+	// scheduler logs and falls back to RunOptions.
+	FreshRunOptions func(ctx context.Context) (RunOptions, error)
 }
 
 // Scheduler runs full syncs on a timer or trigger and processes queued
@@ -180,7 +187,7 @@ func (s *Scheduler) runOnce(ctx context.Context, forceFull bool) error {
 					return ctx.Err()
 				}
 				s.logger.Debug("processing queued single list sync", "list", listKey(request.list))
-				if _, err := s.sessions.SyncSingleList(ctx, request.list, s.opts.RunOptions); err != nil {
+				if _, err := s.sessions.SyncSingleList(ctx, request.list, s.runOptions(ctx)); err != nil {
 					s.logger.Error("queued single list sync failed", "list", listKey(request.list), "error", err)
 				}
 				s.removeRequest(request.file)
@@ -189,8 +196,23 @@ func (s *Scheduler) runOnce(ctx context.Context, forceFull bool) error {
 		}
 	}
 
-	_, err := s.sessions.RunSync(ctx, s.opts.RunOptions)
+	_, err := s.sessions.RunSync(ctx, s.runOptions(ctx))
 	return err
+}
+
+// runOptions resolves the options for one run. A FreshRunOptions failure is
+// logged and the static RunOptions are used, so a transient settings read never
+// stops the loop.
+func (s *Scheduler) runOptions(ctx context.Context) RunOptions {
+	if s.opts.FreshRunOptions == nil {
+		return s.opts.RunOptions
+	}
+	fresh, err := s.opts.FreshRunOptions(ctx)
+	if err != nil {
+		s.logger.Warn("read fresh run options; using static defaults", "error", err)
+		return s.opts.RunOptions
+	}
+	return fresh
 }
 
 // waitPause sleeps out a pending pause_until and then clears it.

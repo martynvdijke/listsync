@@ -1,14 +1,14 @@
 {
   "t": "Provider System Architecture",
   "i": [
-    ["Provider Interface", "api", "Common provider contract"],
-    ["IMDb Provider", "cloud", "IMDb list scraper"],
+    ["Provider Interface", "api", "Common fetch contract"],
+    ["IMDb Provider", "cloud", "IMDb HTTP/JSON charts and lists"],
     ["Trakt Provider", "cloud", "Trakt API integration"],
-    ["Letterboxd Provider", "cloud", "Letterboxd page parser"],
-    ["MDBList Provider", "cloud", "MDBList collection fetcher"],
+    ["AniList Provider", "cloud", "AniList GraphQL"],
+    ["TMDB Provider", "cloud", "TMDB list API"],
     ["Steven Lu Provider", "api", "JSON movie API client"],
-    ["Selenium Engine", "monitor", "Web automation driver"],
-    ["HTTP Client", "network", "REST API requests"],
+    ["HTTP Client", "monitor", "Outbound HTTP with timeouts"],
+    ["Response Decoder", "network", "JSON decode and validation"],
     ["Media Normalizer", "function", "Standardize output format"]
   ],
   "v": [
@@ -19,4 +19,3 @@
   ],
   "_": { "f": "compact", "v": "1.0" }
 }
-

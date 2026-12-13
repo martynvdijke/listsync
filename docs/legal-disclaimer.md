@@ -8,7 +8,7 @@ This legal disclaimer outlines the terms of use, limitations, and responsibiliti
 2. [Disclaimer of Warranties](#disclaimer-of-warranties)
 3. [Limitation of Liability](#limitation-of-liability)
 4. [Terms of Use](#terms-of-use)
-5. [Web Scraping Policies](#web-scraping-policies)
+5. [Data Fetching Policies](#data-fetching-policies)
 6. [Third-Party Services](#third-party-services)
 7. [Privacy and Data](#privacy-and-data)
 8. [Intellectual Property](#intellectual-property)
@@ -162,9 +162,9 @@ SOFTWARE.
 - **Data Security**: Implement appropriate data security measures
 - **Data Backup**: Maintain appropriate data backups
 
-## 🕷️ Web Scraping Policies
+## 🕷️ Data Fetching Policies
 
-### Ethical Scraping
+### Ethical Fetching
 
 #### Respectful Practices
 - **Rate Limiting**: Implement appropriate delays between requests
@@ -176,7 +176,7 @@ SOFTWARE.
 - **Error Handling**: Implement proper error handling
 - **Timeout Management**: Use appropriate timeouts
 - **Resource Management**: Manage system resources efficiently
-- **Monitoring**: Monitor scraping activities
+- **Monitoring**: Monitor fetching activity
 
 ### Legal Considerations
 
@@ -195,7 +195,7 @@ SOFTWARE.
 ### Provider-Specific Policies
 
 #### IMDb
-- **Public Data Only**: Only scrape publicly available data
+- **Public Data Only**: Only fetch publicly available data
 - **No Authentication**: Do not attempt to bypass authentication
 - **Respect Rate Limits**: Implement appropriate delays
 - **No Commercial Use**: Respect commercial use restrictions
@@ -206,11 +206,10 @@ SOFTWARE.
 - **Authentication**: Use proper authentication
 - **Terms Compliance**: Comply with Trakt terms of service
 
-#### Letterboxd
-- **Public Lists Only**: Only access public lists
-- **No Private Data**: Do not access private user data
-- **Respect Privacy**: Respect user privacy settings
-- **Terms Compliance**: Comply with Letterboxd terms of service
+#### Other Providers
+- **Public Data Only**: Only access public lists through each provider's HTTP API
+- **No Browser Automation**: ListSync does not automate browsers or bypass bot protections
+- **Terms Compliance**: Comply with each provider's terms of service
 
 ## 🔗 Third-Party Services
 
@@ -220,8 +219,9 @@ SOFTWARE.
 - **Seerr**: Media request management
 - **IMDb**: Movie and TV show information
 - **Trakt**: Media tracking and lists
-- **Letterboxd**: Movie reviews and lists
-- **MDBList**: Movie database lists
+- **AniList**: Anime lists
+- **TMDB**: Movie and TV metadata
+- **Simkl**: Watchlist metadata (list fetching returns empty by design)
 - **Steven Lu**: Popular movie recommendations
 
 #### Service Availability

@@ -4,10 +4,34 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"os"
+	"strconv"
 	"strings"
+	"sync"
+	"time"
 	"unicode"
 
 	"github.com/martynvdijke/listsync/backend/internal/store"
+	"github.com/martynvdijke/listsync/backend/internal/tmdb"
+)
+
+// tmdbClient is the metadata lookup surface handleItemsEnriched needs. The
+// concrete *tmdb.Client satisfies it; nil disables enrichment.
+type tmdbClient interface {
+	Available() bool
+	GetDetails(ctx context.Context, tmdbID int, mediaType string) (*tmdb.Details, error)
+	ResolveIMDBID(ctx context.Context, imdbID, mediaType string) (*tmdb.Found, error)
+	SearchByTitle(ctx context.Context, title string, year *int, mediaType string) (*tmdb.Found, error)
+	PosterURL(ctx context.Context, tmdbID int, mediaType string) (string, error)
+}
+
+const (
+	// enrichmentBudget bounds one request's total enrichment work.
+	enrichmentBudget = 5 * time.Second
+	// enrichmentLookupTimeout bounds a single TMDB lookup.
+	enrichmentLookupTimeout = 2 * time.Second
+	// enrichmentConcurrency caps simultaneous TMDB lookups.
+	enrichmentConcurrency = 5
 )
 
 // Python's reporting status groups, kept verbatim.
@@ -217,6 +241,8 @@ func (s *server) handleItemsEnriched(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
+	s.enrichItems(r.Context(), items)
+
 	writeJSON(w, http.StatusOK, enrichedResponse{
 		Items:      items,
 		Total:      result.Total,
@@ -224,6 +250,133 @@ func (s *server) handleItemsEnriched(w http.ResponseWriter, r *http.Request) {
 		Limit:      limit,
 		TotalPages: result.TotalPages,
 	})
+}
+
+// enrichItems fills missing poster/metadata on the current page only. It is
+// best-effort: nil/unavailable TMDB leaves every item exactly as read from the
+// database, and an individual lookup failure only affects that item. Work is
+// bounded by a small worker pool, a per-lookup timeout and an overall budget.
+func (s *server) enrichItems(ctx context.Context, items []enrichedItem) {
+	if s.tmdb == nil || !s.tmdb.Available() {
+		return
+	}
+
+	budgetCtx, cancel := context.WithTimeout(ctx, enrichmentBudget)
+	defer cancel()
+
+	sem := make(chan struct{}, enrichmentConcurrency)
+	var wg sync.WaitGroup
+	for i := range items {
+		item := &items[i]
+		if !needsEnrichment(item) {
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-budgetCtx.Done():
+				return
+			}
+			s.enrichItem(budgetCtx, item)
+		}()
+	}
+	wg.Wait()
+}
+
+// needsEnrichment reports whether an item is missing a poster or any metadata
+// field the endpoint exposes.
+func needsEnrichment(item *enrichedItem) bool {
+	return item.PosterURL == nil || item.Rating == nil || item.Overview == nil || len(item.Genres) == 0
+}
+
+// enrichItem performs one item's lookups. Any failure returns without touching
+// the item, so the response degrades to the database-cached shape.
+func (s *server) enrichItem(ctx context.Context, item *enrichedItem) {
+	lookupCtx, cancel := context.WithTimeout(ctx, enrichmentLookupTimeout)
+	defer cancel()
+
+	mediaType := stringValue(item.MediaType)
+	tmdbID, hasID := numericTMDbID(item.TMDbID)
+	if !hasID || tmdbID == 0 {
+		resolved, err := s.resolveTMDbID(lookupCtx, item, mediaType)
+		if err != nil || resolved == nil {
+			return
+		}
+		tmdbID, mediaType = resolved.TMDBID, resolved.MediaType
+	}
+
+	details, err := s.tmdb.GetDetails(lookupCtx, tmdbID, mediaType)
+	if err != nil || details == nil {
+		return
+	}
+
+	if details.Rating != nil {
+		item.Rating = details.Rating
+	}
+	if strings.TrimSpace(details.Overview) != "" {
+		item.Overview = details.Overview
+	}
+	if len(details.Genres) > 0 {
+		item.Genres = details.Genres
+	}
+	if item.PosterURL == nil && details.PosterPath != "" {
+		// PosterURL applies the same /api/images/proxy?url= wrapping the app
+		// already uses; persist it so later requests skip the lookup.
+		poster, posterErr := s.tmdb.PosterURL(lookupCtx, tmdbID, mediaType)
+		if posterErr == nil && poster != "" {
+			item.PosterURL = &poster
+			if updateErr := s.store.UpdateItemPosterURL(ctx, item.ID, poster); updateErr != nil {
+				s.logger.Debug("persist enriched poster", "item_id", item.ID, "error", updateErr)
+			}
+		}
+	}
+}
+
+// resolveTMDbID finds a TMDB id from the IMDb id, else from title+year.
+func (s *server) resolveTMDbID(ctx context.Context, item *enrichedItem, mediaType string) (*tmdb.Found, error) {
+	if imdbID := stringValue(item.IMDbID); strings.TrimSpace(imdbID) != "" {
+		found, err := s.tmdb.ResolveIMDBID(ctx, imdbID, mediaType)
+		if err != nil || found != nil {
+			return found, err
+		}
+	}
+	var year *int
+	if item.Year != nil {
+		value := int(*item.Year)
+		year = &value
+	}
+	return s.tmdb.SearchByTitle(ctx, stringValue(item.Title), year, mediaType)
+}
+
+// numericTMDbID accepts the int64/int/float64/string shapes the store and JSON
+// layers produce for tmdb_id.
+func numericTMDbID(value interface{}) (int, bool) {
+	switch typed := value.(type) {
+	case int:
+		return typed, true
+	case int64:
+		return int(typed), true
+	case float64:
+		return int(typed), true
+	case string:
+		parsed, err := strconv.Atoi(strings.TrimSpace(typed))
+		if err != nil {
+			return 0, false
+		}
+		return parsed, true
+	default:
+		return 0, false
+	}
+}
+
+// logFileExists reports whether the log file the endpoints read is present,
+// using exactly the path the logger writes.
+func (s *server) logFileExists() bool {
+	_, err := os.Stat(s.logFilePath())
+	return err == nil
 }
 
 // processedItem mirrors one item in GET /api/processed.
@@ -355,7 +508,7 @@ func (s *server) handleProcessedItems(w http.ResponseWriter, r *http.Request) {
 		TotalCount:    all.Total,
 		FilteredCount: result.Total,
 		SyncSessions:  result.Sessions,
-		LogFileExists: true,
+		LogFileExists: s.logFileExists(),
 		Filters: processedFilters{
 			Search:          search,
 			StatusFilter:    statusFilter,
@@ -478,7 +631,7 @@ func (s *server) handleSuccessfulItems(w http.ResponseWriter, r *http.Request) {
 		MovieCount:    result.MovieCount,
 		TVCount:       result.TVCount,
 		SyncSessions:  result.Sessions,
-		LogFileExists: true,
+		LogFileExists: s.logFileExists(),
 		Filters: successfulFilters{
 			Search:          search,
 			StatusFilter:    statusFilter,
@@ -735,7 +888,7 @@ func (s *server) handleFailedItems(w http.ResponseWriter, r *http.Request) {
 		TotalFailures: allFailures.Total,
 		FilteredCount: totalItems,
 		LastSyncTime:  lastSyncTime,
-		LogFileExists: true,
+		LogFileExists: s.logFileExists(),
 		Filters: failureFilters{
 			Search:            search,
 			FailureTypeFilter: failureTypeFilter,

@@ -1,13 +1,18 @@
 package api_test
 
 import (
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"sort"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/martynvdijke/listsync/backend/internal/api"
 	"github.com/martynvdijke/listsync/backend/internal/store"
+	"github.com/martynvdijke/listsync/backend/internal/tmdb"
 )
 
 func newViewsHandler(t *testing.T, st *fakeStore) http.Handler {
@@ -69,6 +74,7 @@ func TestProcessedItemsHappyPath(t *testing.T) {
 		},
 	}
 	t.Setenv("OVERSEERR_URL", "http://seerr.local/")
+	writeLogFile(t, sampleLog)
 
 	body := getJSON(t, newViewsHandler(t, st), "/api/processed")
 	assertKeys(t, body, "items", "total_count", "filtered_count", "sync_sessions", "log_file_exists", "filters", "pagination")
@@ -177,6 +183,7 @@ func TestSuccessfulItemsHappyPath(t *testing.T) {
 			{page: store.SyncItemsPage{Items: []store.SyncItemRow{}, Sessions: []string{}, Total: 4}},
 		},
 	}
+	writeLogFile(t, sampleLog)
 
 	body := getJSON(t, newViewsHandler(t, st), "/api/successful?status_filter=requested")
 	assertKeys(t, body, "items", "total_count", "filtered_count", "movie_count", "tv_count",
@@ -286,6 +293,7 @@ func TestFailedItemsHappyPath(t *testing.T) {
 		},
 	}
 
+	writeLogFile(t, sampleLog)
 	body := getJSON(t, newViewsHandler(t, st), "/api/failures")
 	assertKeys(t, body, "not_found", "errors", "total_failures", "filtered_count", "last_sync_time",
 		"log_file_exists", "filters", "pagination")
@@ -494,5 +502,206 @@ func TestItemsEnrichedFilterAndEmpty(t *testing.T) {
 	}
 	if empty["total"].(float64) != 0 || empty["total_pages"].(float64) != 0 {
 		t.Errorf("empty meta = %#v", empty)
+	}
+}
+
+// --- Live TMDB enrichment (appended) ---
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) {
+	return f(request)
+}
+
+func tmdbTransport(statusFor func(path string) int, bodyFor func(path string) string) http.RoundTripper {
+	return roundTripFunc(func(request *http.Request) (*http.Response, error) {
+		status := 200
+		if statusFor != nil {
+			status = statusFor(request.URL.Path)
+		}
+		body := "{}"
+		if bodyFor != nil {
+			body = bodyFor(request.URL.Path)
+		}
+		return &http.Response{
+			StatusCode: status,
+			Header:     http.Header{"Content-Type": []string{"application/json"}},
+			Body:       io.NopCloser(strings.NewReader(body)),
+			Request:    request,
+		}, nil
+	})
+}
+
+func TestItemsEnrichedFillsAndPersistsPoster(t *testing.T) {
+	st := &fakeStore{}
+	delete(fakePosterUpdates, st)
+	fakeViewsStates[st] = &fakeViewsState{
+		enriched: store.EnrichedItemsPage{
+			Items: []store.EnrichedItemRow{{
+				ID: 6, Title: ptr("Dune"), MediaType: ptr("movie"), Year: ptr(int64(2021)),
+				IMDbID: ptr("tt1"), TMDbID: int64(111), Status: ptr("requested"),
+				PosterURL: nil,
+			}},
+			Total: 1, Page: 1, Limit: 50, TotalPages: 1,
+		},
+	}
+
+	client := tmdb.New(tmdb.Config{APIKey: "key", HTTPClient: &http.Client{
+		Transport: tmdbTransport(nil, func(string) string {
+			return `{"title":"Dune","release_date":"2021-10-22","overview":"Spice.","vote_average":8.2,"poster_path":"/poster.jpg","genres":[{"name":"Science Fiction"}]}`
+		}),
+	}})
+	handler := newHandler(t, st, api.Options{TMDB: client})
+
+	body := getJSON(t, handler, "/api/items/enriched")
+	if body["total"].(float64) != 1 || body["page"].(float64) != 1 || body["limit"].(float64) != 50 {
+		t.Errorf("pagination changed by enrichment: %#v", body)
+	}
+	item := body["items"].([]any)[0].(map[string]any)
+	if item["overview"] != "Spice." {
+		t.Errorf("overview = %#v", item["overview"])
+	}
+	if rating, ok := item["rating"].(float64); !ok || rating != 8.2 {
+		t.Errorf("rating = %#v", item["rating"])
+	}
+	genres := item["genres"].([]any)
+	if len(genres) != 1 || genres[0] != "Science Fiction" {
+		t.Errorf("genres = %#v", genres)
+	}
+	poster, _ := item["poster_url"].(string)
+	if !strings.HasPrefix(poster, "/api/images/proxy?url=") ||
+		!strings.Contains(poster, "image.tmdb.org") {
+		t.Errorf("poster_url = %q, want a proxy-wrapped TMDB poster", poster)
+	}
+	updates := fakePosterUpdates[st]
+	if len(updates) != 1 || updates[0].itemID != 6 || updates[0].url != poster {
+		t.Errorf("poster persistence = %#v, want item 6 -> %q", updates, poster)
+	}
+}
+
+func TestItemsEnrichedWithoutTMDBKeyKeepsShape(t *testing.T) {
+	st := &fakeStore{}
+	delete(fakePosterUpdates, st)
+	fakeViewsStates[st] = &fakeViewsState{
+		enriched: store.EnrichedItemsPage{
+			Items: []store.EnrichedItemRow{{
+				ID: 1, Title: ptr("Dune"), MediaType: ptr("movie"), TMDbID: int64(111),
+			}},
+			Total: 1, Page: 1, Limit: 50, TotalPages: 1,
+		},
+	}
+	called := false
+	client := tmdb.New(tmdb.Config{HTTPClient: &http.Client{
+		Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+			called = true
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("{}"))}, nil
+		}),
+	}})
+	handler := newHandler(t, st, api.Options{TMDB: client})
+
+	body := getJSON(t, handler, "/api/items/enriched")
+	item := body["items"].([]any)[0].(map[string]any)
+	if item["rating"] != nil || item["overview"] != nil {
+		t.Errorf("item changed without a key: %#v", item)
+	}
+	if genres, ok := item["genres"].([]any); !ok || len(genres) != 0 {
+		t.Errorf("genres = %#v", item["genres"])
+	}
+	if item["poster_url"] != nil {
+		t.Errorf("poster = %#v", item["poster_url"])
+	}
+	if called {
+		t.Error("TMDB was called without an API key")
+	}
+	if len(fakePosterUpdates[st]) != 0 {
+		t.Errorf("poster was persisted without a key: %#v", fakePosterUpdates[st])
+	}
+}
+
+func TestItemsEnrichedDegradesPerItemOnTMDBError(t *testing.T) {
+	st := &fakeStore{}
+	delete(fakePosterUpdates, st)
+	fakeViewsStates[st] = &fakeViewsState{
+		enriched: store.EnrichedItemsPage{
+			Items: []store.EnrichedItemRow{
+				{ID: 1, Title: ptr("Broken"), MediaType: ptr("movie"), TMDbID: int64(1)},
+				{ID: 2, Title: ptr("Working"), MediaType: ptr("movie"), TMDbID: int64(2)},
+			},
+			Total: 2, Page: 1, Limit: 50, TotalPages: 1,
+		},
+	}
+	client := tmdb.New(tmdb.Config{APIKey: "key", HTTPClient: &http.Client{
+		Transport: tmdbTransport(func(path string) int {
+			if strings.Contains(path, "/1") {
+				return http.StatusInternalServerError
+			}
+			return http.StatusOK
+		}, func(string) string {
+			return `{"title":"Working","release_date":"2021-01-01","overview":"ok","vote_average":7,"poster_path":"/p.jpg","genres":[{"name":"Drama"}]}`
+		}),
+	}})
+	handler := newHandler(t, st, api.Options{TMDB: client})
+
+	body := getJSON(t, handler, "/api/items/enriched")
+	items := body["items"].([]any)
+	broken := items[0].(map[string]any)
+	working := items[1].(map[string]any)
+	if broken["overview"] != nil || broken["rating"] != nil {
+		t.Errorf("broken item should keep its cached shape: %#v", broken)
+	}
+	if working["overview"] != "ok" {
+		t.Errorf("working item not enriched: %#v", working)
+	}
+}
+
+func TestItemsEnrichedBoundsConcurrency(t *testing.T) {
+	st := &fakeStore{}
+	delete(fakePosterUpdates, st)
+	const itemCount = 40
+	rows := make([]store.EnrichedItemRow, 0, itemCount)
+	for i := 1; i <= itemCount; i++ {
+		id := int64(i)
+		rows = append(rows, store.EnrichedItemRow{
+			ID: id, Title: ptr("Item"), MediaType: ptr("movie"), TMDbID: id,
+		})
+	}
+	fakeViewsStates[st] = &fakeViewsState{
+		enriched: store.EnrichedItemsPage{Items: rows, Total: itemCount, Page: 1, Limit: 50, TotalPages: 1},
+	}
+
+	var mu sync.Mutex
+	active, maxActive, calls := 0, 0, 0
+	client := tmdb.New(tmdb.Config{APIKey: "key", HTTPClient: &http.Client{
+		Transport: roundTripFunc(func(request *http.Request) (*http.Response, error) {
+			mu.Lock()
+			active++
+			calls++
+			if active > maxActive {
+				maxActive = active
+			}
+			mu.Unlock()
+			time.Sleep(20 * time.Millisecond)
+			mu.Lock()
+			active--
+			mu.Unlock()
+			return &http.Response{
+				StatusCode: 200,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(strings.NewReader(`{"title":"Item","overview":"x","vote_average":1}`)),
+				Request:    request,
+			}, nil
+		}),
+	}})
+	handler := newHandler(t, st, api.Options{TMDB: client})
+
+	body := getJSON(t, handler, "/api/items/enriched")
+	if body["total"].(float64) != itemCount {
+		t.Errorf("total = %v", body["total"])
+	}
+	if maxActive > 5 {
+		t.Errorf("max concurrent TMDB calls = %d, want <= 5", maxActive)
+	}
+	if calls > itemCount {
+		t.Errorf("TMDB calls = %d, want at most one per item (%d)", calls, itemCount)
 	}
 }

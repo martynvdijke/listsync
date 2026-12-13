@@ -725,3 +725,17 @@ func (f *fakeStore) EnrichedItems(_ context.Context, q store.EnrichedItemsQuery)
 	}
 	return state.enriched, state.enrichedErr
 }
+
+// --- Live TMDB enrichment fake support (appended) ---
+
+type fakePosterUpdate struct {
+	itemID int64
+	url    string
+}
+
+var fakePosterUpdates = map[*fakeStore][]fakePosterUpdate{}
+
+func (f *fakeStore) UpdateItemPosterURL(_ context.Context, itemID int64, posterURL string) error {
+	fakePosterUpdates[f] = append(fakePosterUpdates[f], fakePosterUpdate{itemID: itemID, url: posterURL})
+	return nil
+}

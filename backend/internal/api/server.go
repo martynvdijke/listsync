@@ -20,6 +20,7 @@ import (
 	"github.com/martynvdijke/listsync/backend/internal/secret"
 	"github.com/martynvdijke/listsync/backend/internal/settings"
 	"github.com/martynvdijke/listsync/backend/internal/store"
+	"github.com/martynvdijke/listsync/backend/internal/tmdb"
 )
 
 // Store is the read surface the API needs. Keeping it small makes the Go API
@@ -81,6 +82,10 @@ type Store interface {
 	SyncItems(ctx context.Context, q store.SyncItemsQuery) (store.SyncItemsPage, error)
 	RequestedItems(ctx context.Context, q store.RequestedItemsQuery) (store.RequestedItemsPage, error)
 	EnrichedItems(ctx context.Context, q store.EnrichedItemsQuery) (store.EnrichedItemsPage, error)
+
+	// UpdateItemPosterURL persists a live-enriched poster so later enriched
+	// requests do not repeat the TMDB lookup.
+	UpdateItemPosterURL(ctx context.Context, itemID int64, posterURL string) error
 }
 
 // Options configures the HTTP API.
@@ -96,6 +101,10 @@ type Options struct {
 	// OIDC carries the validated native OpenID Connect configuration. When
 	// OIDC.Enabled the API performs discovery during New.
 	OIDC auth.Config
+	// TMDB is the optional live metadata client used by /api/items/enriched.
+	// nil is valid: enrichment is then skipped and responses keep their
+	// database-cached shape.
+	TMDB *tmdb.Client
 }
 
 // New builds the Go API handler.
@@ -133,6 +142,9 @@ func New(st Store, opts Options) (http.Handler, error) {
 		trustedProxies: trustedProxies,
 		allowedEmails:  allowedEmails,
 		oidc:           oidcAuthenticator,
+	}
+	if opts.TMDB != nil {
+		server.tmdb = opts.TMDB
 	}
 	if server.settings == nil {
 		server.settings = defaultSettingsReader(st)
@@ -262,6 +274,7 @@ type server struct {
 	trustedProxies []netip.Prefix
 	allowedEmails  []string
 	oidc           *auth.Authenticator
+	tmdb           tmdbClient
 }
 
 // defaultSettingsReader builds the reader over the store when Options does not

@@ -63,7 +63,7 @@ services:
       - AUTOMATED_MODE=true
       - SYNC_INTERVAL=8
       - TRAKT_SPECIAL_LISTS=trending:shows,popular:shows
-      - LETTERBOXD_LISTS=${TV_LETTERBOXD_LISTS}
+      - ANILIST_LISTS=${TV_ANILIST_LISTS}
     volumes:
       - ./data-tv:/usr/src/app/data
     restart: unless-stopped
@@ -94,8 +94,8 @@ services:
     environment:
       - OVERSEERR_URL=https://eu-overseerr.example.com
       - OVERSEERR_API_KEY=${EU_API_KEY}
-      - LETTERBOXD_LISTS=${EU_LETTERBOXD_LISTS}  # EU arthouse content
-      - MDBLIST_LISTS=${EU_MDBLIST}
+      - IMDB_LISTS=${EU_IMDB_LISTS}  # EU art-house content
+      - ANILIST_LISTS=${EU_ANILIST_LISTS}
       - SYNC_INTERVAL=12
     volumes:
       - ./data-eu:/usr/src/app/data
@@ -181,14 +181,16 @@ services:
 
 #### Webhook-Triggered Sync
 ```python
-# webhook-trigger.py
+# webhook-trigger.py — external webhook receiver that asks ListSync to sync
 from flask import Flask, request
-import subprocess
 import hmac
 import hashlib
+import requests
 
 app = Flask(__name__)
 WEBHOOK_SECRET = "your-secret-key"
+LISTS_SYNC_URL = "http://listsync:4222/api/sync/trigger"
+LISTS_SYNC_TOKEN = "your-listsync-api-token"
 
 @app.route('/sync-trigger', methods=['POST'])
 def trigger_sync():
@@ -196,28 +198,14 @@ def trigger_sync():
     signature = request.headers.get('X-Hub-Signature-256')
     if not verify_signature(request.data, signature):
         return 'Unauthorized', 401
-    
-    # Parse payload
-    payload = request.json
-    
-    if payload.get('action') == 'list_updated':
-        list_type = payload.get('list_type')
-        list_id = payload.get('list_id')
-        
-        # Trigger targeted sync
-        env = {
-            f'{list_type.upper()}_LISTS': list_id,
-            'AUTOMATED_MODE': 'false'  # One-time sync
-        }
-        
-        subprocess.run(['docker-compose', 'run', '--rm', 
-                       '--env-file', '/dev/stdin'], 
-                      input='\n'.join(f'{k}={v}' for k, v in env.items()),
-                      text=True)
-        
-        return 'Sync triggered', 200
-    
-    return 'No action taken', 200
+
+    # Trigger a sync through the API
+    requests.post(
+        LISTS_SYNC_URL,
+        headers={'Authorization': f'Bearer {LISTS_SYNC_TOKEN}'},
+        timeout=10,
+    )
+    return 'Sync triggered', 200
 
 def verify_signature(payload, signature):
     expected = 'sha256=' + hmac.new(
@@ -234,32 +222,15 @@ if __name__ == '__main__':
 #### File System Monitoring
 ```bash
 #!/bin/bash
-# watch-lists.sh - Monitor list files for changes
+# watch-lists.sh - Trigger a sync when the configuration changes
 
 inotifywait -m -e modify,create,delete /path/to/list/configs/ |
 while read path action file; do
     echo "List config changed: $file"
-    
-    # Extract list type from filename
-    if [[ $file == *"imdb"* ]]; then
-        LIST_TYPE="IMDB"
-    elif [[ $file == *"trakt"* ]]; then
-        LIST_TYPE="TRAKT"
-    fi
-    
-    # Trigger sync for specific provider
-    docker run --rm \
-        --env-file .env \
-        -v "$(pwd)/data:/usr/src/app/data" \
-        ghcr.io/kahooli/list-sync:main \
-        python -c "
-from list_sync.main import run_sync
-from list_sync.config import load_env_config
-url, key, user, _, _, _ = load_env_config()
-from list_sync.api.overseerr import OverseerrClient
-client = OverseerrClient(url, key, user)
-run_sync(client, automated_mode=False)
-"
+
+    curl -fsS -X POST \
+        -H "Authorization: Bearer $LISTS_SYNC_API_TOKEN" \
+        http://localhost:4222/api/sync/trigger
 done
 ```
 
@@ -270,12 +241,13 @@ done
 ```yaml
 # configuration.yaml
 shell_command:
-  trigger_listsync: "docker exec listsync python -m list_sync --sync-now"
-  
+  trigger_listsync: "curl -fsS -X POST -H 'Authorization: Bearer YOUR_TOKEN' http://listsync:4222/api/sync/trigger"
+
 sensor:
   - platform: command_line
     name: "ListSync Status"
-    command: 'docker logs listsync --tail 1 | grep -o "Sync completed\|Error\|Running"'
+    command: 'curl -fsS http://listsync:4222/api/system/health'
+    value_template: "{{ value_json.sync_status }}"
     scan_interval: 300
 
 automation:
@@ -293,38 +265,16 @@ automation:
 ### Plex Integration
 
 ```python
-# plex-integration.py
-from plexapi.server import PlexServer
+# plex-trigger.py
 import requests
-import json
 
-def sync_plex_watchlist_to_overseerr():
-    """Sync Plex watchlist to Seerr via ListSync"""
-    
-    # Connect to Plex
-    plex = PlexServer(PLEX_URL, PLEX_TOKEN)
-    
-    # Get watchlist
-    watchlist = plex.watchlist()
-    
-    # Format for ListSync custom provider
-    media_items = []
-    for item in watchlist:
-        media_items.append({
-            "title": item.title,
-            "year": item.year,
-            "media_type": "movie" if item.type == "movie" else "tv",
-            "imdb_id": item.guid if "imdb://" in item.guid else None
-        })
-    
-    # Save to custom list file
-    with open('/data/custom-plex-watchlist.json', 'w') as f:
-        json.dump(media_items, f)
-    
-    # Trigger ListSync via API (port 4222 for FastAPI backend)
-    requests.post('http://listsync:4222/api/sync/trigger', json={
-        'custom_list': '/data/custom-plex-watchlist.json'
-    })
+def trigger_listsync():
+    """Ask ListSync to sync after a Plex watchlist change."""
+    requests.post(
+        'http://listsync:4222/api/sync/trigger',
+        headers={'Authorization': 'Bearer YOUR_TOKEN'},
+        timeout=10,
+    )
 ```
 
 ### Jellyfin Integration
@@ -336,14 +286,14 @@ from jellyfin_apiclient_python import JellyfinClient
 
 def get_jellyfin_watchlist():
     """Extract watchlist from Jellyfin"""
-    
+
     client = JellyfinClient()
     client.config.app('ListSync', '1.0.0', 'listsync', 'listsync-1.0.0')
     client.config.data['auth.ssl'] = False
-    
+
     client.auth.connect(JELLYFIN_URL)
     client.auth.login(JELLYFIN_USERNAME, JELLYFIN_PASSWORD)
-    
+
     # Get user's favorites/watchlist
     user_id = client.auth.user_id
     items = client.jellyfin.user_items(user_id, {
@@ -351,7 +301,7 @@ def get_jellyfin_watchlist():
         'Recursive': True,
         'IncludeItemTypes': 'Movie,Series'
     })
-    
+
     return [item for item in items['Items']]
 ```
 
@@ -361,21 +311,21 @@ def get_jellyfin_watchlist():
 # arr-integration.py
 def sync_with_arr_wanted():
     """Sync Sonarr/Radarr wanted lists with ListSync"""
-    
+
     # Get Sonarr wanted episodes
     sonarr_wanted = requests.get(
         f"{SONARR_URL}/api/v3/wanted/missing",
         headers={"X-Api-Key": SONARR_API_KEY},
         params={"pageSize": 100}
     ).json()
-    
+
     # Get Radarr wanted movies
     radarr_wanted = requests.get(
         f"{RADARR_URL}/api/v3/wanted/missing",
         headers={"X-Api-Key": RADARR_API_KEY},
         params={"pageSize": 100}
     ).json()
-    
+
     # Create custom lists for ListSync
     wanted_shows = [
         {
@@ -386,7 +336,7 @@ def sync_with_arr_wanted():
         }
         for record in sonarr_wanted["records"]
     ]
-    
+
     wanted_movies = [
         {
             "title": movie["title"],
@@ -396,7 +346,7 @@ def sync_with_arr_wanted():
         }
         for movie in radarr_wanted["records"]
     ]
-    
+
     # Export for ListSync custom provider
     return wanted_shows + wanted_movies
 ```
@@ -420,33 +370,33 @@ last_sync_timestamp = Gauge('listsync_last_sync_timestamp', 'Last sync timestamp
 def collect_metrics():
     """Collect metrics from ListSync database"""
     conn = sqlite3.connect('/data/list_sync.db')
-    
+
     # Get sync statistics
     cursor = conn.execute("""
-        SELECT status, COUNT(*) 
-        FROM synced_items 
+        SELECT status, COUNT(*)
+        FROM synced_items
         WHERE last_synced > datetime('now', '-24 hours')
         GROUP BY status
     """)
-    
+
     for status, count in cursor.fetchall():
         items_processed.labels(status=status).inc(count)
-    
+
     # Get active lists by provider
     cursor = conn.execute("""
-        SELECT list_type, COUNT(*) 
-        FROM lists 
+        SELECT list_type, COUNT(*)
+        FROM lists
         GROUP BY list_type
     """)
-    
+
     for provider, count in cursor.fetchall():
         active_lists.labels(provider=provider).set(count)
-    
+
     conn.close()
 
 if __name__ == '__main__':
     start_http_server(8000)
-    
+
     while True:
         collect_metrics()
         time.sleep(60)
@@ -508,13 +458,13 @@ app = Flask(__name__)
 @app.route('/health')
 def health_check():
     """Comprehensive health check"""
-    
+
     health_status = {
         "status": "healthy",
         "timestamp": datetime.utcnow().isoformat(),
         "checks": {}
     }
-    
+
     # Check database connectivity
     try:
         conn = sqlite3.connect('/data/list_sync.db')
@@ -524,12 +474,12 @@ def health_check():
     except Exception as e:
         health_status["checks"]["database"] = f"unhealthy: {str(e)}"
         health_status["status"] = "unhealthy"
-    
+
     # Check Seerr API
     try:
         overseerr_url = os.getenv('OVERSEERR_URL')
         api_key = os.getenv('OVERSEERR_API_KEY')
-        
+
         response = requests.get(
             f"{overseerr_url}/api/v1/status",
             headers={"X-Api-Key": api_key},
@@ -540,20 +490,20 @@ def health_check():
     except Exception as e:
         health_status["checks"]["overseerr_api"] = f"unhealthy: {str(e)}"
         health_status["status"] = "unhealthy"
-    
+
     # Check last sync time
     try:
         conn = sqlite3.connect('/data/list_sync.db')
         cursor = conn.execute("""
-            SELECT MAX(last_synced) 
+            SELECT MAX(last_synced)
             FROM synced_items
         """)
         last_sync = cursor.fetchone()[0]
-        
+
         if last_sync:
             last_sync_time = datetime.fromisoformat(last_sync.replace('Z', '+00:00'))
             time_diff = datetime.utcnow() - last_sync_time
-            
+
             if time_diff > timedelta(hours=48):  # No sync in 48 hours
                 health_status["checks"]["last_sync"] = f"stale: {time_diff}"
                 health_status["status"] = "degraded"
@@ -561,11 +511,11 @@ def health_check():
                 health_status["checks"]["last_sync"] = "healthy"
         else:
             health_status["checks"]["last_sync"] = "no_syncs_found"
-        
+
         conn.close()
     except Exception as e:
         health_status["checks"]["last_sync"] = f"error: {str(e)}"
-    
+
     return jsonify(health_status), 200 if health_status["status"] == "healthy" else 503
 
 @app.route('/metrics')
@@ -573,30 +523,30 @@ def metrics():
     """Simple metrics endpoint"""
     try:
         conn = sqlite3.connect('/data/list_sync.db')
-        
+
         # Get basic stats
         stats = {}
-        
+
         cursor = conn.execute("SELECT COUNT(*) FROM lists")
         stats["total_lists"] = cursor.fetchone()[0]
-        
+
         cursor = conn.execute("""
-            SELECT COUNT(*) FROM synced_items 
+            SELECT COUNT(*) FROM synced_items
             WHERE last_synced > datetime('now', '-24 hours')
         """)
         stats["items_synced_24h"] = cursor.fetchone()[0]
-        
+
         cursor = conn.execute("""
-            SELECT status, COUNT(*) 
-            FROM synced_items 
+            SELECT status, COUNT(*)
+            FROM synced_items
             WHERE last_synced > datetime('now', '-24 hours')
             GROUP BY status
         """)
         stats["status_breakdown"] = dict(cursor.fetchall())
-        
+
         conn.close()
         return jsonify(stats)
-        
+
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 
@@ -645,16 +595,16 @@ def cache_result(ttl=3600):
             # Create cache key
             key_data = f"{func.__name__}:{args}:{sorted(kwargs.items())}"
             cache_key = hashlib.md5(key_data.encode()).hexdigest()
-            
+
             # Try to get from cache
             cached = redis_client.get(cache_key)
             if cached:
                 return json.loads(cached)
-            
+
             # Call function and cache result
             result = func(*args, **kwargs)
             redis_client.setex(cache_key, ttl, json.dumps(result))
-            
+
             return result
         return wrapper
     return decorator
@@ -679,13 +629,8 @@ services:
       - OVERSEERR_API_KEY=${API_KEY}
       - AUTOMATED_MODE=true
       - SYNC_INTERVAL=12
-      
-      # Performance tuning
-      - MAX_WORKERS=10           # Parallel processing threads
-      - SELENIUM_POOL_SIZE=3     # Browser instances
-      - HTTP_TIMEOUT=30          # Request timeout
-      - RETRY_ATTEMPTS=3         # Retry failed requests
-      
+      - LISTS_SYNC_ENGINE_ENABLED=true
+
     deploy:
       resources:
         limits:
@@ -694,11 +639,11 @@ services:
         reservations:
           memory: 1G
           cpus: '0.5'
-    
+
     volumes:
       - ./data:/usr/src/app/data
       - /tmp:/tmp  # Faster temporary storage
-    
+
     # Use faster networking
     network_mode: host
 ```
@@ -714,41 +659,41 @@ version: "3.8"
 services:
   listsync:
     image: ghcr.io/kahooli/list-sync:main
-    
+
     # Run as non-root user
     user: "1000:1000"
-    
+
     # Security options
     security_opt:
       - no-new-privileges:true
-    
+
     # Read-only root filesystem
     read_only: true
-    
+
     # Minimal capabilities
     cap_drop:
       - ALL
     cap_add:
       - NET_CONNECT_IPPROTO_TCP
-    
+
     # Temporary filesystems
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=100m
       - /var/tmp:rw,noexec,nosuid,size=50m
-    
+
     volumes:
       - ./data:/usr/src/app/data:rw
       - ./config:/usr/src/app/config:ro
-    
+
     environment:
       # Use secrets instead of environment variables
       - OVERSEERR_URL_FILE=/run/secrets/overseerr_url
       - OVERSEERR_API_KEY_FILE=/run/secrets/api_key
-    
+
     secrets:
       - overseerr_url
       - api_key
-    
+
     # Network isolation
     networks:
       - listsync_network
@@ -824,196 +769,100 @@ networks:
 
 ### Template for New Provider
 
-```python
-# custom_provider.py
-import requests
-import logging
-from typing import List, Dict, Any
-from seleniumbase import SB
+```go
+// internal/provider/myservice.go
+package provider
 
-from list_sync.providers import register_provider
+import (
+    "context"
+    "encoding/json"
+    "fmt"
+    "net/http"
 
-@register_provider("myservice")
-def fetch_myservice_list(list_id: str) -> List[Dict[str, Any]]:
-    """
-    Fetch media items from MyService.
-    
-    Args:
-        list_id: Service-specific list identifier
-        
-    Returns:
-        List of media items with standardized structure
-    """
-    media_items = []
-    
-    try:
-        # Validate input
-        if not list_id or not isinstance(list_id, str):
-            raise ValueError("Invalid list ID provided")
-        
-        # Handle different input formats
-        if list_id.startswith('http'):
-            items = _fetch_from_url(list_id)
-        else:
-            items = _fetch_from_id(list_id)
-        
-        # Process and standardize data
-        for item in items:
-            media_item = {
-                "title": item.get("name", "").strip(),
-                "media_type": _normalize_media_type(item.get("type")),
-                "year": _extract_year(item.get("release_date")),
-                "imdb_id": _extract_imdb_id(item.get("external_ids")),
-                "description": item.get("overview", ""),
-                "rating": _normalize_rating(item.get("rating")),
-            }
-            
-            # Only add if we have minimum required data
-            if media_item["title"] and media_item["media_type"]:
-                media_items.append(media_item)
-        
-        logging.info(f"Successfully fetched {len(media_items)} items from MyService list {list_id}")
-        return media_items
-        
-    except Exception as e:
-        logging.error(f"Error fetching MyService list {list_id}: {str(e)}")
-        raise
+    "github.com/martynvdijke/listsync/backend/internal/sync"
+)
 
-def _fetch_from_url(url: str) -> List[Dict]:
-    """Fetch from full URL using Selenium"""
-    items = []
-    
-    with SB(uc=True, headless=True) as sb:
-        sb.open(url)
-        sb.wait_for_element(".media-item", timeout=10)
-        
-        # Handle pagination
-        while True:
-            elements = sb.find_elements(".media-item")
-            for element in elements:
-                item_data = _extract_item_data(element)
-                if item_data:
-                    items.append(item_data)
-            
-            # Check for next page
-            try:
-                next_button = sb.find_element(".pagination-next")
-                if not next_button.is_enabled():
-                    break
-                sb.click(".pagination-next")
-                sb.wait_for_element(".media-item", timeout=10)
-            except:
-                break
-    
-    return items
+type MyService struct {
+    client *http.Client
+}
 
-def _fetch_from_id(list_id: str) -> List[Dict]:
-    """Fetch from API using list ID"""
-    api_url = f"https://api.myservice.com/lists/{list_id}"
-    
-    response = requests.get(api_url, timeout=30)
-    response.raise_for_status()
-    
-    data = response.json()
-    return data.get("items", [])
+func (p MyService) Fetch(ctx context.Context, listID string) ([]sync.Item, error) {
+    if listID == "" {
+        return nil, fmt.Errorf("myservice: empty list id")
+    }
 
-def _extract_item_data(element) -> Dict:
-    """Extract data from web element"""
-    try:
-        return {
-            "name": element.find_element("css selector", ".title").text,
-            "type": element.get_attribute("data-type"),
-            "release_date": element.find_element("css selector", ".year").text,
-            "rating": element.find_element("css selector", ".rating").text,
-        }
-    except Exception as e:
-        logging.warning(f"Failed to extract item data: {e}")
-        return {}
+    req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+        "https://api.myservice.com/lists/"+listID, nil)
+    if err != nil {
+        return nil, err
+    }
 
-def _normalize_media_type(type_str: str) -> str:
-    """Normalize media type to 'movie' or 'tv'"""
-    if not type_str:
-        return "movie"  # Default
-    
-    type_str = type_str.lower()
-    if type_str in ["tv", "series", "show", "television"]:
-        return "tv"
-    else:
-        return "movie"
+    resp, err := p.client.Do(req)
+    if err != nil {
+        return nil, err
+    }
+    defer resp.Body.Close()
+    if resp.StatusCode != http.StatusOK {
+        return nil, fmt.Errorf("myservice: status %d", resp.StatusCode)
+    }
 
-def _extract_year(date_str: str) -> int:
-    """Extract year from date string"""
-    if not date_str:
-        return None
-    
-    import re
-    match = re.search(r'(\d{4})', date_str)
-    return int(match.group(1)) if match else None
+    var payload struct {
+        Items []struct {
+            Title string `json:"name"`
+            Type  string `json:"type"`
+            Year  int    `json:"year"`
+            IMDb  string `json:"imdb_id"`
+        } `json:"items"`
+    }
+    if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+        return nil, err
+    }
 
-def _extract_imdb_id(external_ids: Dict) -> str:
-    """Extract IMDb ID from external IDs"""
-    if not external_ids:
-        return None
-    
-    imdb_id = external_ids.get("imdb")
-    if imdb_id and not imdb_id.startswith("tt"):
-        imdb_id = f"tt{imdb_id}"
-    
-    return imdb_id
-
-def _normalize_rating(rating_str: str) -> float:
-    """Normalize rating to 0.0-10.0 scale"""
-    if not rating_str:
-        return None
-    
-    try:
-        rating = float(rating_str)
-        # Convert different scales to 0-10
-        if rating <= 5.0:
-            return rating * 2  # 0-5 scale to 0-10
-        else:
-            return rating  # Assume already 0-10
-    except (ValueError, TypeError):
-        return None
+    items := make([]sync.Item, 0, len(payload.Items))
+    for _, it := range payload.Items {
+        items = append(items, sync.Item{
+            Title:     it.Title,
+            MediaType: normalizeMediaType(it.Type),
+            Year:      it.Year,
+            IMDbID:    it.IMDb,
+        })
+    }
+    return items, nil
+}
 ```
+
+Register it in the provider registry, add its `*_LISTS` setting, and add fixture
+tests.
 
 ### Provider Testing
 
-```python
-# test_custom_provider.py
-import pytest
-from unittest.mock import patch, MagicMock
-from custom_provider import fetch_myservice_list
+```go
+// internal/provider/myservice_test.go
+package provider
 
-def test_fetch_valid_list():
-    """Test fetching a valid list"""
-    with patch('custom_provider._fetch_from_id') as mock_fetch:
-        mock_fetch.return_value = [
-            {
-                "name": "Test Movie",
-                "type": "movie",
-                "release_date": "2023-01-01",
-                "rating": "8.5"
-            }
-        ]
-        
-        result = fetch_myservice_list("test123")
-        
-        assert len(result) == 1
-        assert result[0]["title"] == "Test Movie"
-        assert result[0]["media_type"] == "movie"
-        assert result[0]["year"] == 2023
+import (
+    "context"
+    "net/http"
+    "net/http/httptest"
+    "testing"
+)
 
-def test_invalid_list_id():
-    """Test handling of invalid list ID"""
-    with pytest.raises(ValueError):
-        fetch_myservice_list("")
+func TestMyServiceFetch(t *testing.T) {
+    srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+        w.Header().Set("Content-Type", "application/json")
+        w.Write([]byte(`{"items":[{"name":"Test Movie","type":"movie","year":2023}]}`))
+    }))
+    defer srv.Close()
 
-def test_network_error_handling():
-    """Test network error handling"""
-    with patch('custom_provider._fetch_from_id', side_effect=ConnectionError("Network error")):
-        with pytest.raises(ConnectionError):
-            fetch_myservice_list("test123")
+    p := MyService{client: srv.Client(), baseURL: srv.URL}
+    items, err := p.Fetch(context.Background(), "test123")
+    if err != nil {
+        t.Fatal(err)
+    }
+    if len(items) != 1 || items[0].Title != "Test Movie" {
+        t.Fatalf("unexpected items: %#v", items)
+    }
+}
 ```
 
 ## 💾 Database Management
@@ -1027,48 +876,48 @@ def test_network_error_handling():
 backup_database() {
     local backup_dir="./backups/$(date +%Y%m%d_%H%M%S)"
     mkdir -p "$backup_dir"
-    
+
     # Stop ListSync
-    docker-compose stop listsync
-    
+    docker compose stop listsync
+
     # Backup database and config
     cp data/list_sync.db "$backup_dir/"
     cp data/config.enc "$backup_dir/" 2>/dev/null || true
-    
+
     # Backup environment
     cp .env "$backup_dir/" 2>/dev/null || true
-    
+
     # Create archive
     tar -czf "${backup_dir}.tar.gz" -C ./backups "$(basename "$backup_dir")"
     rm -rf "$backup_dir"
-    
+
     # Restart ListSync
-    docker-compose start listsync
-    
+    docker compose start listsync
+
     echo "Backup created: ${backup_dir}.tar.gz"
 }
 
 restore_database() {
     local backup_file="$1"
-    
+
     if [[ ! -f "$backup_file" ]]; then
         echo "Backup file not found: $backup_file"
         exit 1
     fi
-    
+
     # Stop ListSync
-    docker-compose stop listsync
-    
+    docker compose stop listsync
+
     # Backup current data
     cp data/list_sync.db data/list_sync.db.pre-restore
-    
+
     # Extract and restore
     local temp_dir=$(mktemp -d)
     tar -xzf "$backup_file" -C "$temp_dir"
-    
+
     # Find the extracted directory
     local extracted_dir=$(find "$temp_dir" -type d -name "20*" | head -1)
-    
+
     if [[ -d "$extracted_dir" ]]; then
         cp "$extracted_dir/list_sync.db" data/
         cp "$extracted_dir/config.enc" data/ 2>/dev/null || true
@@ -1077,12 +926,12 @@ restore_database() {
         echo "Invalid backup file format"
         exit 1
     fi
-    
+
     # Cleanup
     rm -rf "$temp_dir"
-    
+
     # Restart ListSync
-    docker-compose start listsync
+    docker compose start listsync
 }
 
 # Usage
@@ -1100,113 +949,11 @@ case "$1" in
 esac
 ```
 
-### Database Migration
+### Database Schema
 
-```python
-# migrate_database.py
-import sqlite3
-import os
-from typing import Dict, Callable
+The Go service owns the schema and applies it idempotently when the store opens.
+There is no separate migration step: start the service against an existing
+database and any missing tables, columns and indexes are created. Back up the
+file before upgrading if you want a rollback point.
 
-def get_db_version(conn: sqlite3.Connection) -> int:
-    """Get current database version"""
-    try:
-        cursor = conn.execute("SELECT version FROM schema_version ORDER BY version DESC LIMIT 1")
-        result = cursor.fetchone()
-        return result[0] if result else 0
-    except sqlite3.OperationalError:
-        return 0
-
-def set_db_version(conn: sqlite3.Connection, version: int):
-    """Set database version"""
-    conn.execute("""
-        CREATE TABLE IF NOT EXISTS schema_version (
-            version INTEGER PRIMARY KEY,
-            applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )
-    """)
-    conn.execute("INSERT INTO schema_version (version) VALUES (?)", (version,))
-    conn.commit()
-
-# Migration functions
-def migrate_to_v1(conn: sqlite3.Connection):
-    """Add provider_source column to synced_items"""
-    conn.execute("""
-        ALTER TABLE synced_items 
-        ADD COLUMN provider_source TEXT
-    """)
-
-def migrate_to_v2(conn: sqlite3.Connection):
-    """Add sync_history table"""
-    conn.execute("""
-        CREATE TABLE sync_history (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            sync_started TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-            sync_completed TIMESTAMP,
-            items_processed INTEGER DEFAULT 0,
-            items_requested INTEGER DEFAULT 0,
-            items_skipped INTEGER DEFAULT 0,
-            items_errored INTEGER DEFAULT 0,
-            sync_mode TEXT DEFAULT 'manual'
-        )
-    """)
-
-def migrate_to_v3(conn: sqlite3.Connection):
-    """Add indexes for performance"""
-    conn.execute("CREATE INDEX IF NOT EXISTS idx_synced_items_last_synced ON synced_items(last_synced)")
-    conn.execute("CREATE INDEX IF NOT EXISTS idx_synced_items_status ON synced_items(status)")
-    conn.execute("CREATE INDEX IF NOT EXISTS idx_synced_items_overseerr_id ON synced_items(overseerr_id)")
-
-# Migration registry
-MIGRATIONS: Dict[int, Callable] = {
-    1: migrate_to_v1,
-    2: migrate_to_v2,
-    3: migrate_to_v3,
-}
-
-def migrate_database(db_path: str):
-    """Run all pending migrations"""
-    conn = sqlite3.connect(db_path)
-    
-    current_version = get_db_version(conn)
-    target_version = max(MIGRATIONS.keys())
-    
-    print(f"Current database version: {current_version}")
-    print(f"Target database version: {target_version}")
-    
-    if current_version >= target_version:
-        print("Database is up to date")
-        conn.close()
-        return
-    
-    # Create backup
-    backup_path = f"{db_path}.backup.{current_version}"
-    os.system(f"cp {db_path} {backup_path}")
-    print(f"Created backup: {backup_path}")
-    
-    try:
-        # Run migrations
-        for version in range(current_version + 1, target_version + 1):
-            if version in MIGRATIONS:
-                print(f"Running migration to version {version}...")
-                MIGRATIONS[version](conn)
-                set_db_version(conn, version)
-                print(f"Migration to version {version} completed")
-        
-        print("All migrations completed successfully")
-        
-    except Exception as e:
-        print(f"Migration failed: {e}")
-        print(f"Restoring from backup: {backup_path}")
-        conn.close()
-        os.system(f"cp {backup_path} {db_path}")
-        raise
-    
-    finally:
-        conn.close()
-
-if __name__ == "__main__":
-    migrate_database("data/list_sync.db")
-```
-
-This comprehensive documentation now covers all aspects of ListSync's functionality, from basic usage to advanced enterprise deployment patterns, providing users with the detailed technical information they need to effectively use and extend the tool. 
+This comprehensive documentation now covers all aspects of ListSync's functionality, from basic usage to advanced enterprise deployment patterns, providing users with the detailed technical information they need to effectively use and extend the tool.

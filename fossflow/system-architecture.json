@@ -1,16 +1,16 @@
 {
   "t": "ListSync System Architecture",
   "i": [
-    ["Core Sync Service", "server", "Python sync orchestration engine"],
-    ["FastAPI Backend", "api", "REST API on port 4222"],
-    ["Nuxt 3 Frontend", "web", "Vue 3 dashboard on port 3222"],
+    ["Go Service", "server", "API, dashboard and sync engine on 4222"],
+    ["HTTP API", "api", "REST routes under /api/**"],
+    ["Embedded Nuxt UI", "web", "Static export served by the Go service"],
     ["SQLite Database", "storage", "Local data persistence"],
     ["Gotify Notifier", "email", "Push notifications"],
-    ["Chrome WebDriver", "monitor", "Selenium browser automation"],
+    ["Provider Registry", "monitor", "HTTP/JSON list providers"],
     ["IMDb", "cloud", "Movie/TV lists source"],
     ["Trakt", "cloud", "Watchlist platform"],
-    ["Letterboxd", "cloud", "Film community lists"],
-    ["MDBList", "cloud", "Curated collections"],
+    ["AniList", "cloud", "Anime lists"],
+    ["TMDB", "cloud", "TMDB lists"],
     ["Steven Lu", "cloud", "Popular movies API"],
     ["Overseerr", "queue", "Media request manager"],
     ["Gotify Webhook", "network", "External notification endpoint"]
@@ -23,4 +23,3 @@
   ],
   "_": { "f": "compact", "v": "1.0" }
 }
-

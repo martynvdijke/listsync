@@ -4,10 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/martynvdijke/listsync/backend/internal/api"
@@ -484,24 +482,46 @@ func TestAuthToken(t *testing.T) {
 	}
 }
 
-func TestLegacyFallback(t *testing.T) {
-	legacy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/unknown" {
-			t.Errorf("legacy path = %q", r.URL.Path)
-		}
-		_, _ = io.WriteString(w, `{"from":"legacy"}`)
-	}))
-	defer legacy.Close()
-
-	handler := newHandler(t, &fakeStore{}, api.Options{LegacyAPIURL: legacy.URL})
+func TestListItemsUnknownTypeStillRoutesToHandler(t *testing.T) {
+	fake := &fakeStore{}
+	handler := newHandler(t, fake, api.Options{})
 	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/unknown", nil))
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/lists/unknown/unknown/items", nil))
 
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
 	}
-	if strings.TrimSpace(recorder.Body.String()) != `{"from":"legacy"}` {
-		t.Fatalf("body = %q", recorder.Body.String())
+	if fake.lastType != "unknown" || fake.lastListID != "unknown" {
+		t.Fatalf("parsed list = %q/%q", fake.lastType, fake.lastListID)
+	}
+}
+
+func TestUnknownAPIRouteIsJSON404(t *testing.T) {
+	handler := newHandler(t, &fakeStore{}, api.Options{})
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/unknown?x=1", nil))
+
+	if recorder.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	if got := recorder.Header().Get("Content-Type"); got != "application/json" {
+		t.Fatalf("content type = %q", got)
+	}
+	if body := decode(t, recorder); body["detail"] != "not found" {
+		t.Fatalf("body = %#v", body)
+	}
+}
+
+func TestUnknownListSubresourceIsJSON404(t *testing.T) {
+	handler := newHandler(t, &fakeStore{}, api.Options{})
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/lists/imdb", nil))
+
+	if recorder.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	if body := decode(t, recorder); body["detail"] != "not found" {
+		t.Fatalf("body = %#v", body)
 	}
 }
 

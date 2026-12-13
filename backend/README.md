@@ -6,9 +6,9 @@ serves the statically exported Nuxt frontend from the same process**, so the
 container no longer runs Node at all. The Python core (`list_sync`, with the
 browser-based providers) still owns syncing.
 
-The Go process reads the existing SQLite database and serves the whole API
-surface the Nuxt app calls. An optional fallback to a Python API process remains
-for development, but nothing the frontend uses depends on it any more.
+The Go process creates and reads its own SQLite database and serves the whole
+API surface the Nuxt app calls. Nothing the frontend uses depends on Python;
+the browser-based providers remain the only Python code left.
 
 ## What works now
 
@@ -88,7 +88,7 @@ for development, but nothing the frontend uses depends on it any more.
 | `GET /api/sync/status` | Discovered ListSync worker processes |
 | `GET /api/sync/status/live` | Current sync session and its duration |
 | `POST /api/sync/{job_id}/cancel` | Cancel the running sync |
-| everything else under `/api/**` | Optional proxy to the Python API |
+| everything else under `/api/**` | JSON 404 (`{"detail":"not found"}`) |
 
 The list-items route accepts full list URLs encoded as one path segment, the
 same way the Nuxt client sends them (`%2F`). It parses the raw escaped path so a
@@ -113,8 +113,7 @@ go run ./cmd/listsync
 Defaults:
 
 - bind: `127.0.0.1:4222`
-- database: `data/list_sync.db`
-- Python fallback: disabled
+- database: `data/list_sync.db`, created with the full ListSync schema when absent
 
 Point it at a copy of the real database first:
 
@@ -124,15 +123,8 @@ LISTS_SYNC_PORT=4399 \
 go run ./cmd/listsync
 ```
 
-Run it beside a Python API with fallback enabled (development only; the shipped
-container no longer runs one):
-
-```bash
-# Python API on 4223, Go API on 4222
-LISTS_SYNC_DB=/config/listsync/list_sync.db \
-LISTS_SYNC_LEGACY_API_URL=http://127.0.0.1:4223 \
-go run ./cmd/listsync
-```
+On a database whose `lists` table is empty, startup also imports the
+`*_LISTS` settings into it once; a table with rows is left alone.
 
 The static frontend is embedded in the binary (`internal/webui`). Running the
 Go service therefore serves the browser app on 4222 as well as the API — no
@@ -144,11 +136,10 @@ separate Nuxt origin, proxy or Node runtime is involved.
 |---|---|---|
 | `LISTS_SYNC_HOST` | `127.0.0.1` | Bind address |
 | `LISTS_SYNC_PORT` | `4222` | Bind port |
-| `LISTS_SYNC_DB` | `data/list_sync.db` | Existing SQLite database |
+| `LISTS_SYNC_DB` | `data/list_sync.db` | SQLite database (created when absent) |
 | `LISTS_SYNC_ENV_FILE` | `.env` | Used by `/api/setup/status` |
 | `LISTS_SYNC_API_TOKEN` | unset | Optional bearer token, same rule as Python |
 | `CORS_ALLOWED_ORIGINS` | unset | Comma-separated opt-in browser origins |
-| `LISTS_SYNC_LEGACY_API_URL` | unset | FastAPI base URL for unimplemented routes |
 | `LISTS_SYNC_DATA_DIR` | unset | Sync request and cancel files; defaults to the database's directory |
 | `LISTS_SYNC_ENGINE_ENABLED` | `false` | Run syncs in the Go process instead of Python; stop the Python core first to avoid double syncs |
 | `LISTS_SYNC_AUTH_MODE` | `off` | `off` (open) or `forward` (trust reverse-proxy identity headers); see below |
@@ -220,12 +211,13 @@ cd backend
 go test ./...
 ```
 
-The store tests build a temporary SQLite database and exercise the same tables
-the Python service owns. The API tests use a fake store and a fake legacy
-server, so they do not need the real 29 MB database. The integration test in
+The store tests create a temporary SQLite database through `store.Open`, so they
+exercise the same schema the Go service now owns. The API tests use a fake store,
+so they do not need the real database. The integration test in
 `internal/api/integration_test.go` opens a temporary SQLite schema through
 `store.Open` and calls the real HTTP handler, covering health, lists, encoded
-list URLs, setup status, bearer auth, CORS, and the Python fallback.
+list URLs, setup status, bearer auth, CORS, and the JSON 404 for unknown API
+routes.
 
 ## Build the image
 
@@ -266,11 +258,12 @@ testing the binary alone. The main `Dockerfile` builds the same binary in a
 
 ## Deliberate limitations
 
-- No schema creation or migrations. The Python service still owns the schema.
+- The Go service owns schema creation (the Python DDL is ported and applied
+  idempotently on open). It does not run Python's data migrations; a database
+  that Python already migrated is assumed to be current.
 - Writes exist, and the Go process can run full and single-list syncs itself
   when `LISTS_SYNC_ENGINE_ENABLED=true`. That stays opt-in: the Python core is
   still the default sync runner, and both processes share the database, so they
   must not sync at the same time.
 - No IMDb scraping in Go. That is the highest-risk part and stays in Python for
   now.
-- The legacy proxy is a migration tool, not a long-term architecture.

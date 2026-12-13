@@ -35,18 +35,9 @@ func TestReadOnlyAPIWithSQLite(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 
-	var legacyRequestURI string
-	legacy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		legacyRequestURI = r.URL.RequestURI()
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, `{"from":"python"}`)
-	}))
-	t.Cleanup(legacy.Close)
-
 	handler, err := api.New(st, api.Options{
 		APIToken:       "secret",
 		AllowedOrigins: []string{"https://listsync.vandijke.xyz"},
-		LegacyAPIURL:   legacy.URL,
 	})
 	if err != nil {
 		t.Fatalf("api.New() error = %v", err)
@@ -133,16 +124,13 @@ func TestReadOnlyAPIWithSQLite(t *testing.T) {
 		}
 	})
 
-	t.Run("unimplemented route falls back to python", func(t *testing.T) {
+	t.Run("unknown api route is a json 404", func(t *testing.T) {
 		status, body := integrationGet(t, client, server.URL+"/api/unknown?x=1", "secret")
-		if status != http.StatusOK {
+		if status != http.StatusNotFound {
 			t.Fatalf("status = %d, body = %s", status, body)
 		}
-		if strings.TrimSpace(string(body)) != `{"from":"python"}` {
+		if decodeJSON(t, body)["detail"] != "not found" {
 			t.Fatalf("body = %q", body)
-		}
-		if legacyRequestURI != "/api/unknown?x=1" {
-			t.Fatalf("legacy request URI = %q", legacyRequestURI)
 		}
 	})
 

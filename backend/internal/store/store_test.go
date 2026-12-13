@@ -74,7 +74,7 @@ func createTestDatabase(t *testing.T) string {
 	return path
 }
 
-func TestOpenRequiresListSyncSchema(t *testing.T) {
+func TestOpenCreatesSchemaForEmptyDatabase(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "empty.db")
 	db, err := sql.Open("sqlite", "file:"+path)
 	if err != nil {
@@ -82,8 +82,14 @@ func TestOpenRequiresListSyncSchema(t *testing.T) {
 	}
 	db.Close()
 
-	if _, err := Open(path, ""); err == nil {
-		t.Fatal("Open() expected an error for a database without the lists table")
+	st, err := Open(path, "")
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+	defer st.Close()
+
+	if _, err := st.Lists(context.Background()); err != nil {
+		t.Fatalf("Lists() on a created schema error = %v", err)
 	}
 }
 

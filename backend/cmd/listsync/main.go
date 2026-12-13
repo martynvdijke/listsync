@@ -13,6 +13,8 @@ import (
 
 	"github.com/martynvdijke/listsync/backend/internal/api"
 	"github.com/martynvdijke/listsync/backend/internal/config"
+	"github.com/martynvdijke/listsync/backend/internal/listsimport"
+	"github.com/martynvdijke/listsync/backend/internal/settings"
 	"github.com/martynvdijke/listsync/backend/internal/store"
 	"github.com/martynvdijke/listsync/backend/internal/webui"
 )
@@ -36,6 +38,11 @@ func main() {
 	}
 	defer db.Close()
 
+	// Seed the lists table from the *_LISTS settings on a fresh database only.
+	// A table that already has rows is left alone so a deleted list is not
+	// resurrected on every restart.
+	importSettingsLists(context.Background(), cfg, db, logger)
+
 	staticFS, err := fs.Sub(webui.FS, "dist")
 	if err != nil {
 		logger.Error("open embedded frontend", "error", err)
@@ -45,7 +52,6 @@ func main() {
 	handler, err := api.New(db, api.Options{
 		APIToken:       cfg.APIToken,
 		AllowedOrigins: cfg.AllowedOrigins,
-		LegacyAPIURL:   cfg.LegacyAPIURL,
 		Logger:         logger,
 		DataDir:        cfg.DataDir,
 		StaticFS:       staticFS,
@@ -93,7 +99,6 @@ func main() {
 		logger.Info("ListSync Go API listening",
 			"addr", cfg.Addr(),
 			"database", cfg.DatabasePath,
-			"legacy_api", cfg.LegacyAPIURL,
 		)
 		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("HTTP server failed", "error", err)
@@ -116,5 +121,78 @@ func main() {
 	if shutdownErr != nil {
 		logger.Error("graceful shutdown failed", "error", shutdownErr)
 		os.Exit(1)
+	}
+}
+
+// importSettingsLists ports the list half of Python's load_env_lists: on a
+// database whose lists table is empty, the *_LISTS settings seed the table.
+// It is a no-op once any list exists.
+func importSettingsLists(ctx context.Context, cfg config.Config, db *store.Store, logger *slog.Logger) {
+	lists, err := db.Lists(ctx)
+	if err != nil {
+		logger.Error("check lists before settings import", "error", err)
+		return
+	}
+	if len(lists) > 0 {
+		return
+	}
+
+	values, err := newEngineSettingsReader(cfg, db).Raw(ctx)
+	if err != nil {
+		logger.Error("load settings for list import", "error", err)
+		return
+	}
+
+	get := settingsGetter(values)
+	imported, err := listsimport.Import(ctx, get, db)
+	if err != nil {
+		logger.Error("import lists from settings", "error", err)
+		return
+	}
+	if imported > 0 {
+		logger.Info("imported lists from settings", "count", imported)
+	} else {
+		logger.Info("no lists configured in settings to import")
+	}
+}
+
+// settingsGetter adapts the resolved settings snapshot to the (key, default)
+// getter listsimport expects. SIMKL credentials are environment-only in the Go
+// port, matching internal/provider's engine wiring.
+func settingsGetter(values settings.Values) listsimport.Settings {
+	return func(key, def string) string {
+		var value string
+		switch key {
+		case "overseerr_user_id":
+			value = values.OverseerrUserID
+		case "imdb_lists":
+			value = values.ImdbLists
+		case "trakt_lists":
+			value = values.TraktLists
+		case "trakt_special_lists":
+			value = values.TraktSpecialLists
+		case "letterboxd_lists":
+			value = values.LetterboxdLists
+		case "anilist_lists":
+			value = values.AnilistLists
+		case "mdblist_lists":
+			value = values.MdblistLists
+		case "stevenlu_lists":
+			value = values.StevenluLists
+		case "tmdb_lists":
+			value = values.TmdbLists
+		case "tvdb_lists":
+			value = values.TvdbLists
+		case "simkl_lists":
+			value = values.SimklLists
+		case "simkl_client_id":
+			value = engineGetenv("SIMKL_CLIENT_ID")
+		case "simkl_user_token":
+			value = engineGetenv("SIMKL_USER_TOKEN")
+		}
+		if value == "" {
+			return def
+		}
+		return value
 	}
 }

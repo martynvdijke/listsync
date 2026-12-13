@@ -3,7 +3,6 @@ package config
 import (
 	"fmt"
 	"net"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -25,7 +24,6 @@ type Config struct {
 	EnvFile         string
 	APIToken        string
 	AllowedOrigins  []string
-	LegacyAPIURL    string
 	ShutdownTimeout time.Duration
 
 	// EngineEnabled turns on the in-process sync engine. It defaults to false
@@ -67,7 +65,6 @@ func Load() (Config, error) {
 		EnvFile:         envOr("LISTS_SYNC_ENV_FILE", ".env"),
 		APIToken:        strings.TrimSpace(os.Getenv("LISTS_SYNC_API_TOKEN")),
 		AllowedOrigins:  splitList(os.Getenv("CORS_ALLOWED_ORIGINS")),
-		LegacyAPIURL:    strings.TrimRight(strings.TrimSpace(os.Getenv("LISTS_SYNC_LEGACY_API_URL")), "/"),
 		ShutdownTimeout: 10 * time.Second,
 		EngineEnabled:   envBool("LISTS_SYNC_ENGINE_ENABLED"),
 		AuthMode:        strings.ToLower(envOr("LISTS_SYNC_AUTH_MODE", "off")),
@@ -105,13 +102,6 @@ func Load() (Config, error) {
 
 	if cfg.DatabasePath == "" {
 		return Config{}, fmt.Errorf("LISTS_SYNC_DB must not be empty")
-	}
-
-	if cfg.LegacyAPIURL != "" {
-		parsed, err := url.Parse(cfg.LegacyAPIURL)
-		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-			return Config{}, fmt.Errorf("LISTS_SYNC_LEGACY_API_URL must be an absolute http(s) URL, got %q", cfg.LegacyAPIURL)
-		}
 	}
 
 	return cfg, nil

@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
-	"net/http/httputil"
 	"net/netip"
 	"net/url"
 	"os"
@@ -88,7 +87,6 @@ type Store interface {
 type Options struct {
 	APIToken       string
 	AllowedOrigins []string
-	LegacyAPIURL   string
 	Logger         *slog.Logger
 	Settings       *settings.Reader
 	DataDir        string
@@ -141,19 +139,6 @@ func New(st Store, opts Options) (http.Handler, error) {
 	}
 	for _, origin := range opts.AllowedOrigins {
 		server.allowedOrigins[strings.TrimRight(origin, "/")] = struct{}{}
-	}
-
-	if opts.LegacyAPIURL != "" {
-		target, err := url.Parse(opts.LegacyAPIURL)
-		if err != nil {
-			return nil, fmt.Errorf("parse legacy API URL: %w", err)
-		}
-		proxy := httputil.NewSingleHostReverseProxy(target)
-		proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {
-			logger.Error("legacy API proxy failed", "path", r.URL.Path, "error", err)
-			writeError(w, http.StatusBadGateway, "legacy API unavailable")
-		}
-		server.legacy = proxy
 	}
 
 	mux := http.NewServeMux()
@@ -257,8 +242,9 @@ func New(st Store, opts Options) (http.Handler, error) {
 	mux.HandleFunc("POST /auth/logout", server.handleAuthLogout)
 	mux.HandleFunc("GET /firebase-messaging-sw.js", server.handleServiceWorker)
 
-	mux.HandleFunc("/api/lists/", server.handleLegacy)
-	mux.HandleFunc("/api/", server.handleLegacy)
+	// Unknown /api/** paths answer with the same JSON 404 the frontend already
+	// handles; the legacy Python proxy is gone.
+	mux.HandleFunc("/api/", server.handleAPINotFound)
 	mux.HandleFunc("/", server.handleStatic)
 
 	return server.wrap(mux), nil
@@ -268,7 +254,6 @@ type server struct {
 	store          Store
 	token          string
 	allowedOrigins map[string]struct{}
-	legacy         http.Handler
 	logger         *slog.Logger
 	settings       *settings.Reader
 	dataDir        string
@@ -318,8 +303,8 @@ func (s *server) wrap(next http.Handler) http.Handler {
 		}
 
 		identity := s.resolveIdentity(r)
-		// Strip browser-settable identity headers before any handler or the
-		// legacy proxy sees them; the trusted identity lives in the context.
+		// Strip browser-settable identity headers before any handler sees them;
+		// the trusted identity lives in the context.
 		stripIdentityHeaders(r)
 		r = r.WithContext(context.WithValue(r.Context(), authContextKey{}, identity))
 
@@ -563,9 +548,7 @@ func (s *server) handleListsDebug(w http.ResponseWriter, r *http.Request) {
 func (s *server) handleListSubresource(w http.ResponseWriter, r *http.Request) {
 	listType, listID, ok := parseListItemsPath(r)
 	if !ok {
-		// Unknown GET under /api/lists/ stays with the legacy API during the
-		// migration instead of returning a misleading 404.
-		s.handleLegacy(w, r)
+		writeError(w, http.StatusNotFound, "not found")
 		return
 	}
 
@@ -628,12 +611,8 @@ func parseListItemsPath(r *http.Request) (string, string, bool) {
 	return listType, listID, true
 }
 
-func (s *server) handleLegacy(w http.ResponseWriter, r *http.Request) {
-	if s.legacy == nil {
-		writeError(w, http.StatusNotFound, "not found")
-		return
-	}
-	s.legacy.ServeHTTP(w, r)
+func (s *server) handleAPINotFound(w http.ResponseWriter, _ *http.Request) {
+	writeError(w, http.StatusNotFound, "not found")
 }
 
 func (s *server) internalError(w http.ResponseWriter, r *http.Request, operation string, err error) {

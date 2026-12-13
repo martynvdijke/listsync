@@ -133,59 +133,6 @@ func TestAuthHeaderHygieneUsesTrustedIdentity(t *testing.T) {
 	}
 }
 
-func TestAuthLegacyProxyNeverReceivesIdentityHeaders(t *testing.T) {
-	var got http.Header
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got = r.Header.Clone()
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"ok":true}`))
-	}))
-	defer upstream.Close()
-
-	options := forwardOptions()
-	options.LegacyAPIURL = upstream.URL
-	handler := newHandler(t, &fakeStore{}, options)
-	recorder := authRequest(t, handler, http.MethodGet, "/api/legacy", "", "10.1.2.3:5555", map[string]string{
-		"remote-email":         "real@example.test",
-		"remote-name":          "Real Name",
-		"x-listsync-user":      "forged@example.test",
-		"x-listsync-user-name": "Forged Name",
-	})
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
-	}
-	for _, header := range []string{"x-listsync-user", "x-listsync-user-name", "x-listsync-user-agent"} {
-		if value := got.Get(header); value != "" {
-			t.Errorf("%s reached legacy with %q", header, value)
-		}
-	}
-}
-
-func TestAuthIdentityHeadersStrippedInOffMode(t *testing.T) {
-	var got http.Header
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		got = r.Header.Clone()
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"ok":true}`))
-	}))
-	defer upstream.Close()
-
-	handler := newHandler(t, &fakeStore{}, api.Options{LegacyAPIURL: upstream.URL})
-	recorder := authRequest(t, handler, http.MethodGet, "/api/legacy", "", "192.0.2.10:5555", map[string]string{
-		"x-listsync-user":       "forged@example.test",
-		"x-listsync-user-name":  "Forged Name",
-		"x-listsync-user-agent": "ForgedAgent",
-	})
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
-	}
-	for _, header := range []string{"x-listsync-user", "x-listsync-user-name", "x-listsync-user-agent"} {
-		if value := got.Get(header); value != "" {
-			t.Errorf("%s reached legacy with %q in off mode", header, value)
-		}
-	}
-}
-
 func TestAuthSessionOffMode(t *testing.T) {
 	handler := newHandler(t, &fakeStore{}, api.Options{})
 	recorder := authRequest(t, handler, http.MethodGet, "/api/auth/session", "", "192.0.2.10:5555", nil)

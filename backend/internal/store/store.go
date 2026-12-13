@@ -68,11 +68,11 @@ type Store struct {
 	envFile string
 }
 
-// Open opens the existing ListSync SQLite database.
+// Open opens (and, when needed, creates) the ListSync SQLite database.
 //
-// The Go service is being introduced beside the Python service. It does not
-// create or migrate the schema yet; it verifies that the database it was
-// pointed at is a ListSync database and then serves reads from it.
+// The Go service owns schema creation now: ensureSchema applies the ported
+// Python DDL idempotently, so a fresh file becomes a complete ListSync database
+// and a database Python already created keeps its rows.
 func Open(path, envFile string) (*Store, error) {
 	if strings.TrimSpace(path) == "" {
 		return nil, fmt.Errorf("database path is empty")
@@ -95,7 +95,7 @@ func Open(path, envFile string) (*Store, error) {
 		_ = db.Close()
 		return nil, err
 	}
-	if err := store.requireSchema(context.Background()); err != nil {
+	if err := store.ensureSchema(context.Background()); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
@@ -111,18 +111,6 @@ func (s *Store) Close() error {
 func (s *Store) Ping(ctx context.Context) error {
 	if err := s.db.PingContext(ctx); err != nil {
 		return fmt.Errorf("sqlite ping: %w", err)
-	}
-	return nil
-}
-
-func (s *Store) requireSchema(ctx context.Context) error {
-	var name string
-	err := s.db.QueryRowContext(ctx, "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'lists'").Scan(&name)
-	if errors.Is(err, sql.ErrNoRows) {
-		return fmt.Errorf("database does not contain the ListSync lists table")
-	}
-	if err != nil {
-		return fmt.Errorf("inspect database schema: %w", err)
 	}
 	return nil
 }

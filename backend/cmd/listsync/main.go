@@ -51,6 +51,7 @@ func main() {
 		StaticFS:       staticFS,
 		AuthMode:       cfg.AuthMode,
 		TrustedProxies: cfg.TrustedProxies,
+		OIDC:           cfg.OIDC,
 	})
 	if err != nil {
 		logger.Error("configure API", "error", err)

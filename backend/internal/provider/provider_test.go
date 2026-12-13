@@ -40,7 +40,7 @@ func (f *fakeMetadata) SearchByTitle(ctx context.Context, title string, year *in
 func TestRegistryGetAndNames(t *testing.T) {
 	RegisterAll(Options{Settings: func(string) string { return "" }})
 
-	want := []string{"anilist", "collections", "simkl", "stevenlu", "trakt", "trakt_special"}
+	want := []string{"anilist", "collections", "imdb", "simkl", "stevenlu", "trakt", "trakt_special"}
 	for _, name := range want {
 		if _, ok := Get(name); !ok {
 			t.Errorf("Get(%q) = false, want true", name)

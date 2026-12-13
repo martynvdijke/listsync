@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/martynvdijke/listsync/backend/internal/auth"
 )
 
 // Config is the runtime configuration for the Go API process.
@@ -37,14 +39,19 @@ type Config struct {
 	DataDir string
 
 	// AuthMode is "off" (default, open) or "forward" (trust the configured
-	// reverse proxies' remote-* headers). Native OIDC is not served by this
-	// build, so OIDC_ENABLED is rejected at startup.
+	// reverse proxies' remote-* headers). Native OIDC runs independently of
+	// this mode: when OIDC.Enabled the session cookie gates the app as well,
+	// and "off" no longer means open.
 	AuthMode string
 
 	// TrustedProxies is the validated CIDR list from
 	// LISTS_SYNC_TRUSTED_PROXIES. Only a direct peer inside one of these
 	// prefixes may assert identity through remote-email/remote-name.
 	TrustedProxies []string
+
+	// OIDC is the native OpenID Connect configuration. It is inert unless
+	// OIDC_ENABLED is truthy.
+	OIDC auth.Config
 }
 
 // Addr returns the host:port the HTTP server should bind.
@@ -80,9 +87,12 @@ func Load() (Config, error) {
 	if cfg.AuthMode == "forward" && len(cfg.TrustedProxies) == 0 {
 		return Config{}, fmt.Errorf("LISTS_SYNC_AUTH_MODE=forward requires LISTS_SYNC_TRUSTED_PROXIES")
 	}
-	if envTruthy("OIDC_ENABLED") {
-		return Config{}, fmt.Errorf("OIDC_ENABLED is set, but native OIDC is not served by this build; use LISTS_SYNC_AUTH_MODE=forward behind your proxy")
+
+	oidc, err := auth.LoadConfig(os.Getenv)
+	if err != nil {
+		return Config{}, err
 	}
+	cfg.OIDC = oidc
 
 	cfg.DataDir = resolveDataDir(cfg.DatabasePath)
 
@@ -149,16 +159,6 @@ func parseTrustedProxies(value string) ([]string, error) {
 		}
 	}
 	return proxies, nil
-}
-
-// envTruthy is the application-wide boolean convention, including "on" which
-// OIDC deployments historically use.
-func envTruthy(key string) bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
-	case "1", "true", "yes", "on":
-		return true
-	}
-	return false
 }
 
 func splitList(value string) []string {

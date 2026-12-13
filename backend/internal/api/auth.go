@@ -9,19 +9,23 @@ import (
 	"net/url"
 	"os"
 	"strings"
+
+	"github.com/martynvdijke/listsync/backend/internal/auth"
 )
 
 // Authentication is resolved from the request's direct peer address. In
 // "forward" mode only a peer inside LISTS_SYNC_TRUSTED_PROXIES may assert an
 // identity through the remote-email/remote-name/remote-groups headers the
-// reverse proxy injects. Browser-supplied x-listsync-* identity headers are
-// always stripped and re-derived.
+// reverse proxy injects. When native OIDC is enabled a valid sealed session
+// cookie is also accepted (and preferred). Browser-supplied x-listsync-*
+// identity headers are always stripped and re-derived.
 const (
 	authModeOff     = "off"
 	authModeForward = "forward"
 
 	sourceDisabled  = "disabled"
 	sourceForward   = "forward-auth"
+	sourceOIDC      = "oidc"
 	sourceAnonymous = "anonymous"
 
 	reasonUnauthenticated = "unauthenticated"
@@ -108,19 +112,54 @@ func parseAllowedEmails() []string {
 	return emails
 }
 
-// resolveIdentity implements the trusted-peer rule. It never reads identity
-// from the URL or from the browser's x-listsync-* headers: those headers are
-// stripped in wrap before this runs.
+// resolveIdentity implements the trusted-peer rule and the OIDC session cookie.
+// It never reads identity from the URL or from the browser's x-listsync-*
+// headers: those headers are stripped in wrap before this runs.
+//
+// Precedence: a valid OIDC session cookie wins; otherwise forward auth is
+// consulted (forward mode only); otherwise OIDC-enabled mode returns anonymous
+// so the gate cannot fall open, while OIDC-disabled "off" stays open.
 func (s *server) resolveIdentity(r *http.Request) authIdentity {
-	if s.authMode != authModeForward {
-		// Open mode has no trust boundary and therefore no identity. Handlers
-		// that need one must treat the empty Email as "unknown".
-		return authIdentity{
-			Authenticated: true,
-			Allowed:       true,
-			Source:        sourceDisabled,
+	if s.oidc.Enabled() {
+		session, err := s.oidc.ResolveSession(r)
+		if err == nil {
+			identity := authIdentity{
+				Authenticated: true,
+				Allowed:       true,
+				Source:        sourceOIDC,
+				Email:         strings.ToLower(strings.TrimSpace(session.Email)),
+				Name:          strings.TrimSpace(session.Name),
+			}
+			if !s.emailAllowed(identity.Email) {
+				identity.Allowed = false
+				identity.Reason = reasonNotAllowed
+			}
+			return identity
+		}
+		if err != auth.ErrNoSession {
+			s.logger.Debug("ignoring invalid OIDC session cookie", "error", err)
 		}
 	}
+
+	if s.authMode == authModeForward {
+		return s.resolveForwardIdentity(r)
+	}
+
+	if s.oidc.Enabled() {
+		// AUTH_MODE=off must not mean open once OIDC is configured.
+		return authIdentity{Source: sourceAnonymous, Reason: reasonUnauthenticated}
+	}
+
+	// Open mode has no trust boundary and therefore no identity. Handlers
+	// that need one must treat the empty Email as "unknown".
+	return authIdentity{
+		Authenticated: true,
+		Allowed:       true,
+		Source:        sourceDisabled,
+	}
+}
+
+func (s *server) resolveForwardIdentity(r *http.Request) authIdentity {
 	if !s.peerTrusted(r.RemoteAddr) {
 		return authIdentity{Source: sourceAnonymous, Reason: reasonUnauthenticated}
 	}
@@ -138,20 +177,30 @@ func (s *server) resolveIdentity(r *http.Request) authIdentity {
 		Name:          strings.TrimSpace(r.Header.Get("remote-name")),
 		Groups:        splitGroups(r.Header.Get("remote-groups")),
 	}
-	if len(s.allowedEmails) > 0 {
-		allowed := false
-		for _, candidate := range s.allowedEmails {
-			if candidate == email {
-				allowed = true
-				break
-			}
-		}
-		if !allowed {
-			identity.Allowed = false
-			identity.Reason = reasonNotAllowed
-		}
+	if !s.emailAllowed(email) {
+		identity.Allowed = false
+		identity.Reason = reasonNotAllowed
 	}
 	return identity
+}
+
+// emailAllowed applies OIDC_ALLOWED_EMAILS (already lowercased). An empty list
+// allows any email.
+func (s *server) emailAllowed(email string) bool {
+	if len(s.allowedEmails) == 0 {
+		return true
+	}
+	email = strings.ToLower(strings.TrimSpace(email))
+	for _, candidate := range s.allowedEmails {
+		if candidate == email {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *server) oidcEnabled() bool {
+	return s.oidc.Enabled()
 }
 
 func splitGroups(value string) []string {
@@ -250,14 +299,15 @@ func (s *server) tokenValid(r *http.Request) bool {
 	return subtle.ConstantTimeCompare([]byte(strings.TrimSpace(value)), []byte(s.token)) == 1
 }
 
-// authGate applies the forward-auth rules. It returns false when it has already
-// written a response.
+// authGate applies the OIDC and forward-auth rules. It returns false when it
+// has already written a response.
 func (s *server) authGate(w http.ResponseWriter, r *http.Request, identity authIdentity) bool {
 	tokenOK := s.tokenValid(r)
+	gating := s.authMode == authModeForward || s.oidc.Enabled()
 
-	if s.authMode != authModeForward {
-		// Today's behaviour: only /api/* is token-protected, and only when a
-		// token is configured.
+	if !gating {
+		// OIDC disabled, forward auth disabled: only /api/* is token-protected,
+		// and only when a token is configured.
 		if s.token != "" && strings.HasPrefix(r.URL.Path, "/api/") && !isPublicAPIPath(r.URL.Path) && !tokenOK {
 			w.Header().Set("WWW-Authenticate", "Bearer")
 			writeError(w, http.StatusUnauthorized, "Missing or invalid API token")
@@ -337,22 +387,42 @@ func redirectToLogin(w http.ResponseWriter, r *http.Request, notAllowed bool) {
 	http.Redirect(w, r, target, http.StatusFound)
 }
 
-// handleAuthLogout serves POST /auth/logout. This build has no server-side
-// session to destroy: forward auth is owned by the reverse proxy and "off"
-// mode has no session at all. Native OIDC sessions arrive in a later change,
-// so the handler only tells the client how to proceed and always succeeds.
-func (s *server) handleAuthLogout(w http.ResponseWriter, _ *http.Request) {
+// handleAuthLogout serves POST /auth/logout. Forward auth is owned by the
+// reverse proxy and "off" mode has no server-side state; OIDC sessions are
+// destroyed by expiring the sealed cookie. The JSON body stays the same for the
+// static client.
+func (s *server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
+	if s.oidc.Enabled() {
+		s.oidc.ClearSession(w, s.secureRequest(r))
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success":      true,
 		"forward_auth": s.authMode == authModeForward,
 	})
 }
 
+// handleOIDCLogin serves GET /auth/oidc/login.
+func (s *server) handleOIDCLogin(w http.ResponseWriter, r *http.Request) {
+	s.oidc.Login(w, r, s.secureRequest(r))
+}
+
+// handleOIDCCallback serves GET /auth/oidc/callback.
+func (s *server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
+	s.oidc.Callback(w, r, s.secureRequest(r))
+}
+
+// secureRequest reports whether cookies set for this request should carry the
+// Secure flag: TLS directly, or a trusted reverse proxy asserting
+// X-Forwarded-Proto=https.
+func (s *server) secureRequest(r *http.Request) bool {
+	return auth.Secure(r, s.peerTrusted)
+}
+
 // handleAuthSession serves GET /api/auth/session, mirroring the Nuxt route's
 // shape (and its null identity for anonymous/not-allowed callers).
 func (s *server) handleAuthSession(w http.ResponseWriter, r *http.Request) {
 	identity := identityFromContext(r.Context())
-	oidcEnabled := truthyEnvironment("OIDC_ENABLED")
+	oidcEnabled := s.oidc.Enabled()
 
 	authenticated := identity.Authenticated && identity.Allowed
 	var email, name, source, reason any

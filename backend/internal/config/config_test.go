@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestLoadDefaults(t *testing.T) {
 	t.Setenv("LISTS_SYNC_HOST", "")
@@ -180,5 +183,101 @@ func TestLoadAuthRejectsUnsafeConfigurations(t *testing.T) {
 				t.Fatalf("Load() error = %v", err)
 			}
 		})
+	}
+}
+
+func setOIDCEnv(t *testing.T, enabled, issuer, clientID, secret, redirect, sessionKey string) {
+	t.Helper()
+	t.Setenv("OIDC_ENABLED", enabled)
+	t.Setenv("OIDC_ISSUER", issuer)
+	t.Setenv("OIDC_ISSUER_URL", "")
+	t.Setenv("OIDC_CLIENT_ID", clientID)
+	t.Setenv("OIDC_CLIENT_SECRET", secret)
+	t.Setenv("OIDC_CLIENT_SECRET_FILE", "")
+	t.Setenv("OIDC_REDIRECT_URI", redirect)
+	t.Setenv("OIDC_SCOPES", "")
+	t.Setenv("OIDC_ALLOWED_EMAILS", "")
+	t.Setenv("OIDC_ALLOWED_EMAIL", "")
+	t.Setenv("OIDC_SESSION_HOURS", "")
+	t.Setenv("LISTS_SYNC_SESSION_KEY", sessionKey)
+	t.Setenv("NUXT_SESSION_PASSWORD", "")
+}
+
+func TestLoadOIDCDisabledKeepsInert(t *testing.T) {
+	for _, value := range []string{"", "false", "0", "no"} {
+		setOIDCEnv(t, value, "", "", "", "", "")
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("OIDC_ENABLED=%q: Load() error = %v", value, err)
+		}
+		if cfg.OIDC.Enabled {
+			t.Fatalf("OIDC_ENABLED=%q: OIDC.Enabled = true, want false", value)
+		}
+	}
+}
+
+func TestLoadOIDCEnabledRequiresCompleteConfig(t *testing.T) {
+	setOIDCEnv(t, "true", "https://issuer.example", "client", "secret", "https://listsync.example/auth/oidc/callback", strings.Repeat("k", 32))
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("complete OIDC config rejected: %v", err)
+	}
+	if !cfg.OIDC.Enabled || cfg.OIDC.Issuer != "https://issuer.example" || cfg.OIDC.ClientID != "client" {
+		t.Fatalf("OIDC config = %#v", cfg.OIDC)
+	}
+
+	cases := []struct {
+		name      string
+		issuer    string
+		clientID  string
+		secret    string
+		redirect  string
+		session   string
+		wantError string
+	}{
+		{"missing issuer", "", "client", "secret", "https://listsync.example/cb", strings.Repeat("k", 32), "OIDC_ISSUER"},
+		{"missing client", "https://issuer.example", "", "secret", "https://listsync.example/cb", strings.Repeat("k", 32), "OIDC_CLIENT_ID"},
+		{"missing secret", "https://issuer.example", "client", "", "https://listsync.example/cb", strings.Repeat("k", 32), "OIDC_CLIENT_SECRET"},
+		{"missing redirect", "https://issuer.example", "client", "secret", "", strings.Repeat("k", 32), "OIDC_REDIRECT_URI"},
+		{"missing session key", "https://issuer.example", "client", "secret", "https://listsync.example/cb", "", "SESSION_KEY"},
+		{"short session key", "https://issuer.example", "client", "secret", "https://listsync.example/cb", "short", "at least 32 characters"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			setOIDCEnv(t, "on", tc.issuer, tc.clientID, tc.secret, tc.redirect, tc.session)
+			_, err := Load()
+			if err == nil {
+				t.Fatal("Load() succeeded, want error")
+			}
+			if !strings.Contains(err.Error(), tc.wantError) {
+				t.Fatalf("error = %q, want substring %q", err, tc.wantError)
+			}
+		})
+	}
+}
+
+func TestLoadOIDCUsesLegacyEnvNames(t *testing.T) {
+	setOIDCEnv(t, "yes", "", "client", "secret", "https://listsync.example/cb", "")
+	t.Setenv("OIDC_ISSUER_URL", "https://legacy-issuer.example/")
+	t.Setenv("NUXT_SESSION_PASSWORD", strings.Repeat("p", 32))
+	t.Setenv("OIDC_SCOPES", "openid email")
+	t.Setenv("OIDC_ALLOWED_EMAIL", "User@Example.Test")
+	t.Setenv("OIDC_SESSION_HOURS", "4")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.OIDC.Issuer != "https://legacy-issuer.example" {
+		t.Fatalf("Issuer = %q", cfg.OIDC.Issuer)
+	}
+	if cfg.OIDC.SessionKey != strings.Repeat("p", 32) {
+		t.Fatal("NUXT_SESSION_PASSWORD fallback was not applied")
+	}
+	if cfg.OIDC.SessionHours != 4 {
+		t.Fatalf("SessionHours = %v", cfg.OIDC.SessionHours)
+	}
+	if len(cfg.OIDC.AllowedEmails) != 1 || cfg.OIDC.AllowedEmails[0] != "user@example.test" {
+		t.Fatalf("AllowedEmails = %#v", cfg.OIDC.AllowedEmails)
 	}
 }

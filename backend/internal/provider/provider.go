@@ -102,6 +102,7 @@ func register(listType string, fetcher Fetcher) {
 func RegisterAll(opts Options) {
 	register("anilist", NewAniList(opts).Fetch)
 	register("collections", NewCollections(opts).Fetch)
+	register("imdb", NewIMDb(opts).Fetch)
 	register("simkl", NewSIMKL(opts).Fetch)
 	register("stevenlu", NewStevenLu(opts).Fetch)
 	register("trakt", NewTrakt(opts).Fetch)

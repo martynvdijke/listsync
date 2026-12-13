@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/martynvdijke/listsync/backend/internal/auth"
 	"github.com/martynvdijke/listsync/backend/internal/secret"
 	"github.com/martynvdijke/listsync/backend/internal/settings"
 	"github.com/martynvdijke/listsync/backend/internal/store"
@@ -94,6 +95,9 @@ type Options struct {
 	StaticFS       fs.FS
 	AuthMode       string
 	TrustedProxies []string
+	// OIDC carries the validated native OpenID Connect configuration. When
+	// OIDC.Enabled the API performs discovery during New.
+	OIDC auth.Config
 }
 
 // New builds the Go API handler.
@@ -111,6 +115,14 @@ func New(st Store, opts Options) (http.Handler, error) {
 	if err != nil {
 		return nil, err
 	}
+	oidcAuthenticator, err := auth.NewAuthenticator(opts.OIDC)
+	if err != nil {
+		return nil, err
+	}
+	allowedEmails := parseAllowedEmails()
+	if opts.OIDC.Enabled {
+		allowedEmails = opts.OIDC.AllowedEmails
+	}
 	server := &server{
 		store:          st,
 		token:          strings.TrimSpace(opts.APIToken),
@@ -121,7 +133,8 @@ func New(st Store, opts Options) (http.Handler, error) {
 		staticFS:       opts.StaticFS,
 		authMode:       authMode,
 		trustedProxies: trustedProxies,
-		allowedEmails:  parseAllowedEmails(),
+		allowedEmails:  allowedEmails,
+		oidc:           oidcAuthenticator,
 	}
 	if server.settings == nil {
 		server.settings = defaultSettingsReader(st)
@@ -237,8 +250,10 @@ func New(st Store, opts Options) (http.Handler, error) {
 	// Public runtime config, session state and the generated FCM service worker.
 	mux.HandleFunc("GET /api/config/public", server.handlePublicConfig)
 	mux.HandleFunc("GET /api/auth/session", server.handleAuthSession)
-	// Public by design (the /auth/ prefix is exempt from the forward-auth gate);
-	// there is no session store to clear in this build.
+	// OIDC login/callback and logout are public by design (the /auth/ prefix is
+	// exempt from the gate). Logout expires the sealed OIDC session cookie.
+	mux.HandleFunc("GET /auth/oidc/login", server.handleOIDCLogin)
+	mux.HandleFunc("GET /auth/oidc/callback", server.handleOIDCCallback)
 	mux.HandleFunc("POST /auth/logout", server.handleAuthLogout)
 	mux.HandleFunc("GET /firebase-messaging-sw.js", server.handleServiceWorker)
 
@@ -261,6 +276,7 @@ type server struct {
 	authMode       string
 	trustedProxies []netip.Prefix
 	allowedEmails  []string
+	oidc           *auth.Authenticator
 }
 
 // defaultSettingsReader builds the reader over the store when Options does not

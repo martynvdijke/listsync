@@ -20,6 +20,10 @@ var (
 	ErrGraphQL = errors.New("graphql errors")
 	// ErrUnexpectedStatus: any other non-2xx HTTP status.
 	ErrUnexpectedStatus = errors.New("unexpected HTTP status")
+	// ErrImdbBlocked: IMDb served an AWS WAF challenge or its short-body bot
+	// check. The direct-HTTP provider has no browser fallback, so callers see
+	// this sentinel while the package-wide cool-down is in effect.
+	ErrImdbBlocked = errors.New("imdb direct fetch blocked")
 )
 
 // HTTPError is one failed HTTP request. Message carries the Python-style text;

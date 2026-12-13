@@ -17,7 +17,9 @@ for development, but nothing the frontend uses depends on it any more.
 | `GET /healthz` | Go liveness |
 | `GET /` and other non-API paths | Embedded static Nuxt export, with SPA fallback |
 | `GET /firebase-messaging-sw.js` | Generated FCM service worker |
-| `POST /auth/logout` | Logout acknowledgement (`forward_auth` flag); no session store |
+| `GET /auth/oidc/login` | Starts native OIDC login (state, nonce, PKCE S256) |
+| `GET /auth/oidc/callback` | Completes OIDC login and writes the sealed session cookie |
+| `POST /auth/logout` | Clears the OIDC session cookie and reports `forward_auth` |
 | `GET /api/system/health` | Database + latest-sync health, including computed `next_sync` |
 | `GET /api/system/database/test` | SQLite connectivity |
 | `GET /api/setup/status` | Setup state from `setup_status` / `app_settings` |
@@ -151,7 +153,15 @@ separate Nuxt origin, proxy or Node runtime is involved.
 | `LISTS_SYNC_ENGINE_ENABLED` | `false` | Run syncs in the Go process instead of Python; stop the Python core first to avoid double syncs |
 | `LISTS_SYNC_AUTH_MODE` | `off` | `off` (open) or `forward` (trust reverse-proxy identity headers); see below |
 | `LISTS_SYNC_TRUSTED_PROXIES` | unset | Comma-separated CIDRs allowed to assert `remote-*` identity in forward mode |
-| `OIDC_ENABLED` | unset | Must stay unset/false: native OIDC is not served by this build (boot guard) |
+| `OIDC_ENABLED` | unset | `1`/`true`/`yes`/`on` enables native OIDC login and gating |
+| `OIDC_ISSUER` / `OIDC_ISSUER_URL` | unset | Issuer URL discovered at startup (`/.well-known/openid-configuration`) |
+| `OIDC_CLIENT_ID` | unset | OIDC client ID |
+| `OIDC_CLIENT_SECRET` / `OIDC_CLIENT_SECRET_FILE` | unset | Client secret, inline or read (and trimmed) from a file |
+| `OIDC_REDIRECT_URI` | unset | Absolute callback URL, e.g. `https://listsync.example/auth/oidc/callback` |
+| `OIDC_SCOPES` | `openid profile email` | Space/comma-separated scopes |
+| `OIDC_ALLOWED_EMAILS` / `OIDC_ALLOWED_EMAIL` | unset | Allowlist of emails; empty allows any |
+| `OIDC_SESSION_HOURS` | `8` | Session lifetime in hours |
+| `LISTS_SYNC_SESSION_KEY` / `NUXT_SESSION_PASSWORD` | unset | Cookie sealing key; required (≥32 chars) when OIDC is enabled |
 | `LISTS_SYNC_ENCRYPTION_KEY_FILE` | unset | Fernet key file; defaults to `.encryption_key` beside the database |
 | `LISTS_SYNC_COLLECTIONS_FILE` | unset | Collections catalogue; defaults to `popular-collections-revised.json` in the data directory |
 
@@ -169,16 +179,33 @@ embedded frontend on 4222.
   address is inside `LISTS_SYNC_TRUSTED_PROXIES`. The process exits non-zero at
   startup if forward mode has no trusted proxies. `OIDC_ALLOWED_EMAILS` /
   `OIDC_ALLOWED_EMAIL` narrow who is allowed.
-- `OIDC_ENABLED=true` is rejected at startup: native OIDC login is a later
-  change. Use forward auth until then.
+- `OIDC_ENABLED=true` (or `1`/`yes`/`on`) turns on native OIDC. Every required
+  value above must be present and valid or the process exits non-zero at
+  startup with an actionable message; discovery has a bounded timeout and also
+  fails startup if the issuer is unreachable. `GET /auth/oidc/login` redirects
+  to the provider (state, nonce and PKCE S256 are stored in a 10-minute sealed
+  cookie), and `GET /auth/oidc/callback` verifies the ID token and writes the
+  `listsync-session` cookie. Sessions honour `OIDC_ALLOWED_EMAILS` /
+  `OIDC_ALLOWED_EMAIL`; an empty list allows any email.
+- OIDC runs independently of `LISTS_SYNC_AUTH_MODE`. With `off` plus OIDC,
+  `off` no longer means open: the session cookie gates everything. With
+  `forward` plus OIDC both credentials work, and a valid session cookie takes
+  precedence over forwarded headers. Invalid, tampered or expired cookies are
+  treated as anonymous, never as a server error.
+- Auth cookies (`listsync-session`, and the short-lived `listsync-oidc-tx` for
+  the login transaction) are AES-GCM sealed JSON with `HttpOnly`,
+  `SameSite=Lax`; `Secure` is set when the request arrives over TLS or from a
+  trusted proxy asserting `X-Forwarded-Proto: https`. The session cookie lives
+  on `/` and the transaction cookie on `/auth/oidc`.
 
 For the transition release the compose files also publish host port **3222** to
 the same container port, so existing bookmarks and browser state (localStorage,
 service worker) on `host:3222` keep working. Remove that mapping once clients
 have moved to 4222.
 
-There is no session store; `POST /auth/logout` always answers 200 and reports
-whether forward auth is in use.
+There is no server-side session store: OIDC sessions live entirely in the
+sealed cookie, so `POST /auth/logout` expires that cookie (when OIDC is
+enabled), always answers 200 and reports whether forward auth is in use.
 
 Settings secrets are encrypted with Fernet using that key, and the key file is
 created on first run if it is missing.

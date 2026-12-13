@@ -115,6 +115,15 @@ type fakeStore struct {
 	addSyncItemErr  error
 	currentSync     *store.CurrentSync
 	currentSyncErr  error
+
+	// Image proxy cache (phase 5).
+	cachedImage      *store.CachedImageRecord
+	cachedImageErr   error
+	lastCachedURL    string
+	savedCachedImage *store.SaveCachedImageParams
+	saveCachedErr    error
+	touchedURL       string
+	touchCachedErr   error
 }
 
 func (f *fakeStore) Ping(context.Context) error { return f.pingErr }
@@ -265,6 +274,23 @@ func (f *fakeStore) CleanupExpiredImages(_ context.Context, hours int) (int, err
 func (f *fakeStore) ImageCacheList(_ context.Context, limit int) ([]store.CachedImage, error) {
 	f.lastImageLimit = limit
 	return f.cachedImages, f.cachedImagesErr
+}
+
+// Image proxy cache (phase 5).
+
+func (f *fakeStore) CachedImageByURL(_ context.Context, imageURL string) (*store.CachedImageRecord, error) {
+	f.lastCachedURL = imageURL
+	return f.cachedImage, f.cachedImageErr
+}
+
+func (f *fakeStore) SaveCachedImage(_ context.Context, p store.SaveCachedImageParams) error {
+	f.savedCachedImage = &p
+	return f.saveCachedErr
+}
+
+func (f *fakeStore) TouchCachedImage(_ context.Context, imageURL string) error {
+	f.touchedURL = imageURL
+	return f.touchCachedErr
 }
 
 func newHandler(t *testing.T, st api.Store, opts api.Options) http.Handler {

@@ -67,6 +67,12 @@ type Store interface {
 	ImageCacheStats(ctx context.Context) (store.ImageCacheStats, error)
 	CleanupExpiredImages(ctx context.Context, hours int) (int, error)
 	ImageCacheList(ctx context.Context, limit int) ([]store.CachedImage, error)
+
+	// Image proxy cache (phase 5). The proxy serves and refreshes one row at a
+	// time; the administration methods above stay the only listing surface.
+	CachedImageByURL(ctx context.Context, imageURL string) (*store.CachedImageRecord, error)
+	SaveCachedImage(ctx context.Context, p store.SaveCachedImageParams) error
+	TouchCachedImage(ctx context.Context, imageURL string) error
 }
 
 // Options configures the HTTP API.
@@ -171,6 +177,13 @@ func New(st Store, opts Options) (http.Handler, error) {
 	mux.HandleFunc("GET /api/sync/status", server.handleSyncStatus)
 	mux.HandleFunc("GET /api/sync/status/live", server.handleSyncStatusLive)
 	mux.HandleFunc("POST /api/sync/{job_id}/cancel", server.handleSyncCancel)
+
+	// Phase 5 cutover blockers: image proxy, timezone metadata and the Gotify
+	// test endpoint. These four routes stay Python-only no longer.
+	mux.HandleFunc("GET /api/images/proxy", server.handleImageProxy)
+	mux.HandleFunc("GET /api/timezone/supported", server.handleTimezoneSupported)
+	mux.HandleFunc("GET /api/timezone/current", server.handleTimezoneCurrent)
+	mux.HandleFunc("POST /api/notifications/test", server.handleNotificationTest)
 
 	mux.HandleFunc("/api/lists/", server.handleLegacy)
 	mux.HandleFunc("/api/", server.handleLegacy)

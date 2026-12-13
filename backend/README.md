@@ -49,10 +49,14 @@ big-bang rewrite.
 | `GET /api/notifications/push/status` | Web push configuration and token counts |
 | `POST /api/notifications/push/register` | Register a browser push token |
 | `POST /api/notifications/push/unregister` | Drop a browser push token |
+| `POST /api/notifications/test` | Send a Gotify test notification |
 | `GET /api/images/cache/stats` | Poster cache size and breakdown |
 | `POST /api/images/cache/cleanup` | Remove cached images older than N hours |
 | `DELETE /api/images/cache/cleanup` | Remove cached images older than 24 hours |
 | `GET /api/images/cache/list` | List cached images |
+| `GET /api/images/proxy` | Poster and avatar image cache and proxy |
+| `GET /api/timezone/supported` | Timezones the frontend can offer |
+| `GET /api/timezone/current` | The server's current timezone |
 | `POST /api/sync/trigger` | Ask the running sync loop to sync now |
 | `POST /api/sync/single` | Same, for a single list |
 | `GET /api/sync/status` | Discovered ListSync worker processes |
@@ -63,6 +67,11 @@ big-bang rewrite.
 The list-items route accepts full list URLs encoded as one path segment, the
 same way the Nuxt client sends them (`%2F`). It parses the raw escaped path so a
 URL never gets split into multiple route segments.
+
+The HTTP/JSON providers now run in Go under `internal/provider` (collections,
+stevenlu, trakt, trakt_special, anilist, simkl), while the browser-based
+providers (letterboxd, mdblist, the TMDB/TVDB scraping, and IMDb's Selenium
+fallback) remain in Python.
 
 ## Run locally
 
@@ -150,8 +159,11 @@ remaining API surface is ported.
    paginated items view, with tests covering the query shaping.
 3. **Writes and sync control** (this change): list add/delete/user assignment,
    interval, settings, and sync trigger/cancel.
-4. **Providers**: port HTTP/JSON providers first. Keep IMDb on Python/Selenium
-   until a Go browser path survives IMDb's AWS WAF reliably.
+4. **Providers** (partly done): the HTTP/JSON providers — collections, stevenlu,
+   trakt, trakt_special, anilist and simkl — are ported in Go under
+   `internal/provider`. Browser-based providers (letterboxd, mdblist, the
+   TMDB/TVDB scraping, and IMDb's Selenium fallback) are the remaining gap and
+   stay in Python until a Go browser path survives IMDb's AWS WAF reliably.
 5. **Frontend cutover**: switch the Nuxt proxy to the Go service, leave the
    Python API behind the fallback URL, then remove routes one by one.
 6. **Package**: embed the static Nuxt build in the Go binary or serve it from

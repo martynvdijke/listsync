@@ -73,6 +73,13 @@ type Store interface {
 	CachedImageByURL(ctx context.Context, imageURL string) (*store.CachedImageRecord, error)
 	SaveCachedImage(ctx context.Context, p store.SaveCachedImageParams) error
 	TouchCachedImage(ctx context.Context, imageURL string) error
+
+	// Structured reporting views (items_views.go). These expose the
+	// sync_items/synced_items queries the Python reporting routers use; no
+	// existing Store method returns them.
+	SyncItems(ctx context.Context, q store.SyncItemsQuery) (store.SyncItemsPage, error)
+	RequestedItems(ctx context.Context, q store.RequestedItemsQuery) (store.RequestedItemsPage, error)
+	EnrichedItems(ctx context.Context, q store.EnrichedItemsQuery) (store.EnrichedItemsPage, error)
 }
 
 // Options configures the HTTP API.
@@ -82,6 +89,7 @@ type Options struct {
 	LegacyAPIURL   string
 	Logger         *slog.Logger
 	Settings       *settings.Reader
+	DataDir        string
 }
 
 // New builds the Go API handler.
@@ -91,12 +99,17 @@ func New(st Store, opts Options) (http.Handler, error) {
 		logger = slog.Default()
 	}
 
+	dataDir := strings.TrimSpace(opts.DataDir)
+	if dataDir == "" {
+		dataDir = resolveSyncControlDataDir()
+	}
 	server := &server{
 		store:          st,
 		token:          strings.TrimSpace(opts.APIToken),
 		allowedOrigins: make(map[string]struct{}, len(opts.AllowedOrigins)),
 		logger:         logger,
 		settings:       opts.Settings,
+		dataDir:        dataDir,
 	}
 	if server.settings == nil {
 		server.settings = defaultSettingsReader(st)
@@ -185,6 +198,30 @@ func New(st Store, opts Options) (http.Handler, error) {
 	mux.HandleFunc("GET /api/timezone/current", server.handleTimezoneCurrent)
 	mux.HandleFunc("POST /api/notifications/test", server.handleNotificationTest)
 
+	// Frontend-cutover reporting, log, push-test and collection routes.
+	// Literal patterns (/api/collections/popular, /random, /synced) beat the
+	// {franchise} wildcard by Go 1.22 ServeMux precedence, and the push/test
+	// literal does not shadow the register/unregister literals.
+	mux.HandleFunc("GET /api/activity/recent", server.handleRecentActivity)
+	mux.HandleFunc("GET /api/items/enriched", server.handleItemsEnriched)
+	mux.HandleFunc("GET /api/processed", server.handleProcessedItems)
+	mux.HandleFunc("GET /api/successful", server.handleSuccessfulItems)
+	mux.HandleFunc("GET /api/requested", server.handleRequestedItems)
+	mux.HandleFunc("GET /api/failures", server.handleFailedItems)
+	mux.HandleFunc("GET /api/logs/live", server.handleLogsLive)
+	mux.HandleFunc("GET /api/logs/backend", server.handleLogsBackend)
+	mux.HandleFunc("GET /api/logs/entries", server.handleLogsEntries)
+	mux.HandleFunc("GET /api/sync-history/{session_id}/raw-logs", server.handleSyncHistoryRawLogs)
+	mux.HandleFunc("GET /api/collections", server.handleCollections)
+	mux.HandleFunc("GET /api/collections/popular", server.handleCollectionsPopular)
+	mux.HandleFunc("GET /api/collections/random", server.handleCollectionsRandom)
+	mux.HandleFunc("GET /api/collections/synced", server.handleCollectionsSynced)
+	mux.HandleFunc("GET /api/collections/{franchise}", server.handleCollectionDetail)
+	mux.HandleFunc("GET /api/collections/{franchise}/movies", server.handleCollectionMovies)
+	mux.HandleFunc("GET /api/collections/{franchise}/poster", server.handleCollectionPoster)
+	mux.HandleFunc("POST /api/collections/posters/batch", server.handleCollectionsPostersBatch)
+	mux.HandleFunc("POST /api/notifications/push/test", server.handlePushTest)
+
 	mux.HandleFunc("/api/lists/", server.handleLegacy)
 	mux.HandleFunc("/api/", server.handleLegacy)
 	mux.HandleFunc("/", server.handleRoot)
@@ -199,6 +236,7 @@ type server struct {
 	legacy         http.Handler
 	logger         *slog.Logger
 	settings       *settings.Reader
+	dataDir        string
 }
 
 // defaultSettingsReader builds the reader over the store when Options does not
@@ -316,6 +354,17 @@ func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		} else if latest.StartTime != nil {
 			lastSync = *latest.StartTime
 		}
+
+		// Python's get_sync_info suppresses next_sync while a sync is running
+		// and otherwise computes last completion + sync interval.
+		if !latest.InProgress && latest.EndTime != nil {
+			interval, intervalErr := s.store.SyncInterval(r.Context())
+			if intervalErr != nil {
+				s.logger.Error("load sync interval for health", "error", intervalErr)
+			} else if next := nextSyncTime(*latest.EndTime, interval); next != nil {
+				nextSync = *next
+			}
+		}
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -325,6 +374,66 @@ func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
 		"last_sync":   lastSync,
 		"next_sync":   nextSync,
 	})
+}
+
+// nextSyncTime mirrors Python's get_sync_info: the next sync is the last
+// completed sync time plus the configured interval, rendered as an ISO-8601
+// string (Python emits datetime.isoformat()). Python leaves it null while a
+// sync is running or when either the completion time or the interval is
+// missing; the caller enforces the running/end-time half of that.
+func nextSyncTime(lastSync string, intervalHours float64) *string {
+	if intervalHours == 0 {
+		return nil
+	}
+	parsed, aware, ok := parseSyncTimestamp(lastSync)
+	if !ok {
+		return nil
+	}
+	next := parsed.Add(time.Duration(intervalHours * float64(time.Hour)))
+	formatted := formatISOTimestamp(next, aware)
+	return &formatted
+}
+
+// parseSyncTimestamp accepts the timestamp forms Python's datetime.fromisoformat
+// accepts for sync_history values: space or "T" separator, optional fractional
+// seconds, and an optional "Z" or numeric UTC offset. The bool reports whether
+// the input carried an explicit zone.
+func parseSyncTimestamp(value string) (time.Time, bool, bool) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return time.Time{}, false, false
+	}
+	for _, layout := range []string{time.RFC3339Nano, "2006-01-02 15:04:05Z07:00"} {
+		if parsed, err := time.Parse(layout, value); err == nil {
+			return parsed, true, true
+		}
+	}
+	for _, layout := range []string{"2006-01-02T15:04:05", "2006-01-02 15:04:05"} {
+		if parsed, err := time.Parse(layout, value); err == nil {
+			return parsed, false, true
+		}
+	}
+	return time.Time{}, false, false
+}
+
+// formatISOTimestamp renders a time the way Python's datetime.isoformat() does:
+// "T" separator, fractional seconds only when present, and a numeric offset
+// only when the source timestamp was zone-aware.
+func formatISOTimestamp(value time.Time, aware bool) string {
+	rendered := value.Format("2006-01-02T15:04:05")
+	if nanos := value.Nanosecond(); nanos != 0 {
+		rendered += "." + strings.TrimRight(fmt.Sprintf("%09d", nanos), "0")
+	}
+	if aware {
+		_, offset := value.Zone()
+		sign := "+"
+		if offset < 0 {
+			sign = "-"
+			offset = -offset
+		}
+		rendered += fmt.Sprintf("%s%02d:%02d", sign, offset/3600, (offset%3600)/60)
+	}
+	return rendered
 }
 
 func (s *server) handleDatabaseTest(w http.ResponseWriter, r *http.Request) {

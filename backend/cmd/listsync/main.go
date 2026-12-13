@@ -39,6 +39,7 @@ func main() {
 		AllowedOrigins: cfg.AllowedOrigins,
 		LegacyAPIURL:   cfg.LegacyAPIURL,
 		Logger:         logger,
+		DataDir:        cfg.DataDir,
 	})
 	if err != nil {
 		logger.Error("configure API", "error", err)

@@ -335,6 +335,71 @@ func TestHealth(t *testing.T) {
 	}
 }
 
+func TestHealthNextSync(t *testing.T) {
+	handler := newHandler(t, &fakeStore{
+		latest: &store.SyncSummary{
+			SessionID: "session-1",
+			Status:    ptr("completed"),
+			StartTime: ptr("2026-11-03 12:00:00"),
+			EndTime:   ptr("2026-11-03 12:01:00"),
+		},
+		syncInterval: 2,
+	}, api.Options{})
+
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/system/health", nil))
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	body := decode(t, recorder)
+	if body["next_sync"] != "2026-11-03T14:01:00" {
+		t.Fatalf("next_sync = %#v", body["next_sync"])
+	}
+	if body["last_sync"] != "2026-11-03 12:01:00" {
+		t.Fatalf("last_sync = %#v", body["last_sync"])
+	}
+}
+
+func TestHealthNextSyncNullWithoutLastSync(t *testing.T) {
+	handler := newHandler(t, &fakeStore{syncInterval: 2}, api.Options{})
+
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/system/health", nil))
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	body := decode(t, recorder)
+	if value, ok := body["next_sync"]; !ok || value != nil {
+		t.Fatalf("next_sync = %#v", body["next_sync"])
+	}
+}
+
+func TestHealthNextSyncSuppressedWhileRunning(t *testing.T) {
+	handler := newHandler(t, &fakeStore{
+		latest: &store.SyncSummary{
+			SessionID:  "session-1",
+			Status:     ptr("running"),
+			StartTime:  ptr("2026-11-03 12:00:00"),
+			EndTime:    ptr("2026-11-03 12:01:00"),
+			InProgress: true,
+		},
+		syncInterval: 2,
+	}, api.Options{})
+
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/system/health", nil))
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	body := decode(t, recorder)
+	if value, ok := body["next_sync"]; !ok || value != nil {
+		t.Fatalf("next_sync = %#v", body["next_sync"])
+	}
+}
+
 func TestListsShape(t *testing.T) {
 	handler := newHandler(t, &fakeStore{
 		lists: []store.List{{
@@ -569,4 +634,74 @@ func TestInternalErrorShape(t *testing.T) {
 	if body := decode(t, recorder); body["detail"] != "internal server error" {
 		t.Fatalf("body = %#v", body)
 	}
+}
+
+// --- Structured reporting views fake support (appended) ---
+
+type fakeSyncItemsResult struct {
+	page store.SyncItemsPage
+	err  error
+}
+
+type fakeViewsState struct {
+	syncResponses []fakeSyncItemsResult
+	syncCalls     int
+	syncQueries   []store.SyncItemsQuery
+
+	requested      store.RequestedItemsPage
+	requestedErr   error
+	requestedQuery *store.RequestedItemsQuery
+
+	enriched      store.EnrichedItemsPage
+	enrichedErr   error
+	enrichedQuery *store.EnrichedItemsQuery
+}
+
+var fakeViewsStates = map[*fakeStore]*fakeViewsState{}
+
+func (f *fakeStore) SyncItems(_ context.Context, q store.SyncItemsQuery) (store.SyncItemsPage, error) {
+	state := fakeViewsStates[f]
+	if state == nil {
+		return store.SyncItemsPage{Items: []store.SyncItemRow{}, Sessions: []string{}}, nil
+	}
+	state.syncQueries = append(state.syncQueries, q)
+	var result fakeSyncItemsResult
+	switch {
+	case state.syncCalls < len(state.syncResponses):
+		result = state.syncResponses[state.syncCalls]
+	case len(state.syncResponses) > 0:
+		result = state.syncResponses[len(state.syncResponses)-1]
+	}
+	state.syncCalls++
+	if result.page.Items == nil {
+		result.page.Items = []store.SyncItemRow{}
+	}
+	if result.page.Sessions == nil {
+		result.page.Sessions = []string{}
+	}
+	return result.page, result.err
+}
+
+func (f *fakeStore) RequestedItems(_ context.Context, q store.RequestedItemsQuery) (store.RequestedItemsPage, error) {
+	state := fakeViewsStates[f]
+	if state == nil {
+		return store.RequestedItemsPage{Items: []store.RequestedItemRow{}}, nil
+	}
+	state.requestedQuery = &q
+	if state.requested.Items == nil {
+		state.requested.Items = []store.RequestedItemRow{}
+	}
+	return state.requested, state.requestedErr
+}
+
+func (f *fakeStore) EnrichedItems(_ context.Context, q store.EnrichedItemsQuery) (store.EnrichedItemsPage, error) {
+	state := fakeViewsStates[f]
+	if state == nil {
+		return store.EnrichedItemsPage{Items: []store.EnrichedItemRow{}}, nil
+	}
+	state.enrichedQuery = &q
+	if state.enriched.Items == nil {
+		state.enriched.Items = []store.EnrichedItemRow{}
+	}
+	return state.enriched, state.enrichedErr
 }

@@ -13,16 +13,26 @@ big-bang rewrite.
 | Endpoint | Status |
 |---|---|
 | `GET /healthz` | Go liveness |
-| `GET /api/system/health` | Database + latest-sync health |
+| `GET /api/system/health` | Database + latest-sync health, including computed `next_sync` |
 | `GET /api/system/database/test` | SQLite connectivity |
 | `GET /api/setup/status` | Setup state from `setup_status` / `app_settings` |
 | `GET /api/lists` | Lists with display names and Seerr user names |
 | `GET /api/lists/debug` | Raw list debug view |
 | `GET /api/lists/{type}/{id}/items` | Items for one list, including poster URLs |
 | `GET /api/items` | All synced items with filters and pagination |
+| `GET /api/items/enriched` | Items with provider metadata and poster URLs |
+| `GET /api/processed` | Items already processed in the current cycle |
+| `GET /api/successful` | Items requested successfully |
+| `GET /api/requested` | Items queued as requests |
+| `GET /api/failures` | Items that failed to request |
+| `GET /api/activity/recent` | Recent sync activity feed |
 | `GET /api/sync-history` | Sync sessions with items, errors, and result buckets |
 | `GET /api/sync-history/stats` | Aggregate sync-history statistics |
 | `GET /api/sync-history/{session_id}` | One sync session, 404 when unknown |
+| `GET /api/sync-history/{session_id}/raw-logs` | Raw log lines for one session |
+| `GET /api/logs/live` | Live log tail |
+| `GET /api/logs/backend` | Backend process log stream |
+| `GET /api/logs/entries` | Structured log entries with filters |
 | `GET /api/stats/sync` | Status breakdown and success rate |
 | `GET /api/stats/data-quality` | Duplicate and unique-item quality metrics |
 | `GET /api/stats/status-breakdown` | Successful / failed / other status groups |
@@ -50,6 +60,15 @@ big-bang rewrite.
 | `POST /api/notifications/push/register` | Register a browser push token |
 | `POST /api/notifications/push/unregister` | Drop a browser push token |
 | `POST /api/notifications/test` | Send a Gotify test notification |
+| `POST /api/notifications/push/test` | Send a test web push to a token |
+| `GET /api/collections` | Collections catalogue with filters |
+| `GET /api/collections/popular` | Popular collections |
+| `GET /api/collections/random` | Random collection picks |
+| `GET /api/collections/synced` | Collections already synced |
+| `GET /api/collections/{franchise}` | One collection and its movies |
+| `GET /api/collections/{franchise}/movies` | Movies in one collection |
+| `GET /api/collections/{franchise}/poster` | Collection poster image |
+| `POST /api/collections/posters/batch` | Poster URLs for several collections |
 | `GET /api/images/cache/stats` | Poster cache size and breakdown |
 | `POST /api/images/cache/cleanup` | Remove cached images older than N hours |
 | `DELETE /api/images/cache/cleanup` | Remove cached images older than 24 hours |
@@ -72,6 +91,10 @@ The HTTP/JSON providers now run in Go under `internal/provider` (collections,
 stevenlu, trakt, trakt_special, anilist, simkl), while the browser-based
 providers (letterboxd, mdblist, the TMDB/TVDB scraping, and IMDb's Selenium
 fallback) remain in Python.
+
+The collections catalogue (`popular-collections-revised.json`) is read from the
+data directory or `$LISTS_SYNC_COLLECTIONS_FILE`; it is not embedded in the
+binary.
 
 ## Run locally
 
@@ -172,8 +195,9 @@ remaining API surface is ported.
    interval. It stays opt-in because the Python core is still the default sync
    runner and both processes share one database; enable it only after stopping
    the Python core, or every item will be requested twice.
-5. **Frontend cutover**: switch the Nuxt proxy to the Go service, leave the
-   Python API behind the fallback URL, then remove routes one by one.
+5. **Frontend cutover**: the Go service now serves the whole API surface the
+   Nuxt app calls, so the remaining work is switching the proxy and retiring the
+   Python fallback.
 6. **Package**: embed the static Nuxt build in the Go binary or serve it from
    the same process, and retire the Node runtime.
 

@@ -1,8 +1,10 @@
 # ListSync Go backend
 
 This directory is the phased Python-to-Go backend migration. In the shipped
-image the Go process now replaces the Python FastAPI API on port 4222; the
-Python core (`list_sync`, with the browser-based providers) still owns syncing.
+image the Go process now replaces the Python FastAPI API on port 4222 **and
+serves the statically exported Nuxt frontend from the same process**, so the
+container no longer runs Node at all. The Python core (`list_sync`, with the
+browser-based providers) still owns syncing.
 
 The Go process reads the existing SQLite database and serves the whole API
 surface the Nuxt app calls. An optional fallback to a Python API process remains
@@ -13,6 +15,9 @@ for development, but nothing the frontend uses depends on it any more.
 | Endpoint | Status |
 |---|---|
 | `GET /healthz` | Go liveness |
+| `GET /` and other non-API paths | Embedded static Nuxt export, with SPA fallback |
+| `GET /firebase-messaging-sw.js` | Generated FCM service worker |
+| `POST /auth/logout` | Logout acknowledgement (`forward_auth` flag); no session store |
 | `GET /api/system/health` | Database + latest-sync health, including computed `next_sync` |
 | `GET /api/system/database/test` | SQLite connectivity |
 | `GET /api/setup/status` | Setup state from `setup_status` / `app_settings` |
@@ -127,8 +132,9 @@ LISTS_SYNC_LEGACY_API_URL=http://127.0.0.1:4223 \
 go run ./cmd/listsync
 ```
 
-The Nuxt proxy already targets `127.0.0.1:4222`, so in the shipped image it
-reaches the Go backend directly with no frontend change.
+The static frontend is embedded in the binary (`internal/webui`). Running the
+Go service therefore serves the browser app on 4222 as well as the API — no
+separate Nuxt origin, proxy or Node runtime is involved.
 
 ## Environment
 
@@ -143,8 +149,36 @@ reaches the Go backend directly with no frontend change.
 | `LISTS_SYNC_LEGACY_API_URL` | unset | FastAPI base URL for unimplemented routes |
 | `LISTS_SYNC_DATA_DIR` | unset | Sync request and cancel files; defaults to the database's directory |
 | `LISTS_SYNC_ENGINE_ENABLED` | `false` | Run syncs in the Go process instead of Python; stop the Python core first to avoid double syncs |
+| `LISTS_SYNC_AUTH_MODE` | `off` | `off` (open) or `forward` (trust reverse-proxy identity headers); see below |
+| `LISTS_SYNC_TRUSTED_PROXIES` | unset | Comma-separated CIDRs allowed to assert `remote-*` identity in forward mode |
+| `OIDC_ENABLED` | unset | Must stay unset/false: native OIDC is not served by this build (boot guard) |
 | `LISTS_SYNC_ENCRYPTION_KEY_FILE` | unset | Fernet key file; defaults to `.encryption_key` beside the database |
 | `LISTS_SYNC_COLLECTIONS_FILE` | unset | Collections catalogue; defaults to `popular-collections-revised.json` in the data directory |
+
+### Authentication and the single origin
+
+The Go service is now the only browser-facing origin: it serves the API and the
+embedded frontend on 4222.
+
+- `LISTS_SYNC_AUTH_MODE=off` (default) trusts every caller that can reach the
+  port. **With `off`, anything that can reach 4222 has full read/write access**
+  to the app and its data. Bind it to loopback or put it behind a proxy you
+  trust.
+- `LISTS_SYNC_AUTH_MODE=forward` trusts the `remote-email`, `remote-name` and
+  `remote-groups` headers a reverse proxy injects, but only when the direct peer
+  address is inside `LISTS_SYNC_TRUSTED_PROXIES`. The process exits non-zero at
+  startup if forward mode has no trusted proxies. `OIDC_ALLOWED_EMAILS` /
+  `OIDC_ALLOWED_EMAIL` narrow who is allowed.
+- `OIDC_ENABLED=true` is rejected at startup: native OIDC login is a later
+  change. Use forward auth until then.
+
+For the transition release the compose files also publish host port **3222** to
+the same container port, so existing bookmarks and browser state (localStorage,
+service worker) on `host:3222` keep working. Remove that mapping once clients
+have moved to 4222.
+
+There is no session store; `POST /auth/logout` always answers 200 and reports
+whether forward auth is in use.
 
 Settings secrets are encrypted with Fernet using that key, and the key file is
 created on first run if it is missing.
@@ -198,10 +232,10 @@ testing the binary alone. The main `Dockerfile` builds the same binary in a
    the Python core, or every item will be requested twice.
 5. **Frontend cutover** (done): the Go service serves the whole API surface the
    Nuxt app calls, and the shipped image runs it in place of the Python API.
-   Nitro proxies `/api/**` to Go on 4222; the Python API process is retired.
-6. **Package**: Node/Nuxt is still supervised and serves the browser. Embedding
-   the static Nuxt build in the Go binary (or serving it from the same process),
-   and retiring the Node runtime, remain.
+   The Python API process is retired; step 6 then removes Nitro from the path.
+6. **Package** (done): the static Nuxt export is embedded in the Go binary and
+   served from the same process; the Node runtime and its supervisor program are
+   gone. The image is one HTTP origin on 4222.
 
 ## Deliberate limitations
 

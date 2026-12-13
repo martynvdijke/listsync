@@ -5,6 +5,10 @@ import { join } from 'path'
 export default defineNuxtConfig({
   devtools: { enabled: true },
 
+  // The production artifact is a static export served by the Go binary, which
+  // also supplies the browser runtime configuration (plugins/public-config.client.ts).
+  ssr: false,
+
   // Hooks to generate missing tsconfig files
   hooks: {
     'build:before': () => {
@@ -94,6 +98,10 @@ export default defineNuxtConfig({
     public: {
       apiUrl: '',
       apiBase: process.env.NUXT_PUBLIC_API_BASE || '/api',
+      // Auth mode reported by the backend at runtime (/api/config/public).
+      // The empty/false defaults are build-time fallbacks only.
+      authMode: process.env.NUXT_PUBLIC_AUTH_MODE || '',
+      oidcEnabled: process.env.NUXT_PUBLIC_OIDC_ENABLED === 'true',
       // Firebase web config (public values, supplied at runtime in deployment).
       // Empty defaults keep local/offline builds working; the settings UI
       // reports push as unavailable until these are set.
@@ -188,5 +196,7 @@ export default defineNuxtConfig({
   // Disable vue-tsc checking
   experimental: {
     typedPages: false,
+    // Static export: no SSR payload to extract or hydrate.
+    payloadExtraction: false,
   },
 })

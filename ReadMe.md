@@ -40,7 +40,7 @@ ListSync includes a **web dashboard** built with Nuxt 3 and Vue 3, providing an 
 <summary><strong>📸 View More Screenshots</strong></summary>
 
 ### Setup Wizard
-Access the dashboard at `http://localhost:3222` and complete the setup wizard to connect your media server and watchlists.
+Access the dashboard at `http://localhost:4222` and complete the setup wizard to connect your media server and watchlists.
 
 <div align="center">
   <img src="https://s.2ya.me/api/shares/7efcbyD3/files/2e49f9cb-0d3c-4c3d-90d5-0af1107a7a77" alt="Dashboard Setup Wizard" width="100%" style="border-radius: 10px; border: 1px solid #8b5cf6;">
@@ -64,10 +64,11 @@ ListSync now supports browsing and syncing entire movie franchises.
 **No configuration files needed!** Just run the container and open your browser.
 
 ```bash
-docker run -d --name listsync -p 3222:3222 -p 4222:4222 -v listsync-data:/usr/src/app/data ghcr.io/woahai321/list-sync:main
+docker run -d --name listsync -p 4222:4222 -v listsync-data:/usr/src/app/data ghcr.io/woahai321/list-sync:main
 ```
 
-> **That's it!** Now go to [http://localhost:3222](http://localhost:3222) to finish setup.
+> **That's it!** Now go to [http://localhost:4222](http://localhost:4222) to finish setup.
+> The Go service serves both the dashboard and the API on this single origin.
 
 ---
 
@@ -91,11 +92,12 @@ docker-compose -f docker-compose.local.yml up -d --build
 ```
 
 **Access:**
-- Dashboard: `http://localhost:3222`
-- API: `http://localhost:4222` (JSON, served by the Go backend)
+- Dashboard and API: `http://localhost:4222` (single origin; the Go service serves the embedded frontend and the JSON API)
 - Health: `http://localhost:4222/api/system/health`
 
-> All 3 services (Core Sync, Go Backend, Nuxt Frontend) run in a single container managed by supervisor.
+> Core Sync and the Go backend (API plus embedded frontend) run in a single container managed by supervisor. There is no Node runtime.
+
+> Transition release: the compose files also publish `3222` to the same container port so the old `host:3222` browser origin keeps working. It can be removed after clients have moved to 4222.
 
 </details>
 
@@ -173,10 +175,12 @@ cd backend && go run ./cmd/listsync
 cd listsync-nuxt && npm run dev
 ```
 
-**Access:**
-- Dashboard: `http://localhost:3222`
+**Access (development):**
+- Dev dashboard: `http://localhost:3222` (the Nuxt dev server proxies `/api` to the Go backend)
 - API: `http://localhost:4222` (JSON, served by the Go backend)
 - Health: `http://localhost:4222/api/system/health`
+
+In production the Go service serves the dashboard and the API together on the single origin `:4222`; Node is not part of the shipped image.
 
 </details>
 
@@ -642,7 +646,7 @@ graph LR
 
     %% UI
     subgraph ui["User Interaction"]
-        U["🍿 User Opens Dashboard\n(localhost:3222)"] --> D["🍿 Nuxt Dashboard\n(Port 3222)"] --> B["🔌 Go Backend\n(Port 4222)"]
+        U["🍿 User Opens Dashboard\n(localhost:4222)"] --> B["🔌 Go Service\n(Port 4222)\nAPI + embedded frontend"]
     end
 
     %% Core
@@ -725,7 +729,7 @@ If you encounter any issues while using ListSync, please check our [Troubleshoot
 **Quick Fixes:**
 - **Sync not working?** Check your Overseerr API key and URL
 - **Lists not loading?** Verify list URLs are public and accessible
-- **Docker issues?** Ensure ports 3222 and 4222 are available
+- **Docker issues?** Ensure port 4222 is available (the single origin serving the dashboard and API)
 - **Need help?** Open an issue on [GitHub](https://github.com/Woahai321/list-sync/issues) for support
 
 ---

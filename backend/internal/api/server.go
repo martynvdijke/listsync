@@ -2,13 +2,14 @@ package api
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/http/httputil"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -90,6 +91,9 @@ type Options struct {
 	Logger         *slog.Logger
 	Settings       *settings.Reader
 	DataDir        string
+	StaticFS       fs.FS
+	AuthMode       string
+	TrustedProxies []string
 }
 
 // New builds the Go API handler.
@@ -103,6 +107,10 @@ func New(st Store, opts Options) (http.Handler, error) {
 	if dataDir == "" {
 		dataDir = resolveSyncControlDataDir()
 	}
+	authMode, trustedProxies, err := parseAuthOptions(opts.AuthMode, opts.TrustedProxies)
+	if err != nil {
+		return nil, err
+	}
 	server := &server{
 		store:          st,
 		token:          strings.TrimSpace(opts.APIToken),
@@ -110,6 +118,10 @@ func New(st Store, opts Options) (http.Handler, error) {
 		logger:         logger,
 		settings:       opts.Settings,
 		dataDir:        dataDir,
+		staticFS:       opts.StaticFS,
+		authMode:       authMode,
+		trustedProxies: trustedProxies,
+		allowedEmails:  parseAllowedEmails(),
 	}
 	if server.settings == nil {
 		server.settings = defaultSettingsReader(st)
@@ -222,9 +234,17 @@ func New(st Store, opts Options) (http.Handler, error) {
 	mux.HandleFunc("POST /api/collections/posters/batch", server.handleCollectionsPostersBatch)
 	mux.HandleFunc("POST /api/notifications/push/test", server.handlePushTest)
 
+	// Public runtime config, session state and the generated FCM service worker.
+	mux.HandleFunc("GET /api/config/public", server.handlePublicConfig)
+	mux.HandleFunc("GET /api/auth/session", server.handleAuthSession)
+	// Public by design (the /auth/ prefix is exempt from the forward-auth gate);
+	// there is no session store to clear in this build.
+	mux.HandleFunc("POST /auth/logout", server.handleAuthLogout)
+	mux.HandleFunc("GET /firebase-messaging-sw.js", server.handleServiceWorker)
+
 	mux.HandleFunc("/api/lists/", server.handleLegacy)
 	mux.HandleFunc("/api/", server.handleLegacy)
-	mux.HandleFunc("/", server.handleRoot)
+	mux.HandleFunc("/", server.handleStatic)
 
 	return server.wrap(mux), nil
 }
@@ -237,6 +257,10 @@ type server struct {
 	logger         *slog.Logger
 	settings       *settings.Reader
 	dataDir        string
+	staticFS       fs.FS
+	authMode       string
+	trustedProxies []netip.Prefix
+	allowedEmails  []string
 }
 
 // defaultSettingsReader builds the reader over the store when Options does not
@@ -277,9 +301,13 @@ func (s *server) wrap(next http.Handler) http.Handler {
 			return
 		}
 
-		if !s.authorized(r) {
-			w.Header().Set("WWW-Authenticate", "Bearer")
-			writeError(w, http.StatusUnauthorized, "Missing or invalid API token")
+		identity := s.resolveIdentity(r)
+		// Strip browser-settable identity headers before any handler or the
+		// legacy proxy sees them; the trusted identity lives in the context.
+		stripIdentityHeaders(r)
+		r = r.WithContext(context.WithValue(r.Context(), authContextKey{}, identity))
+
+		if !s.authGate(w, r, identity) {
 			return
 		}
 
@@ -308,17 +336,6 @@ func (s *server) setCORS(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 	w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
 	w.Header().Add("Vary", "Origin")
-}
-
-func (s *server) authorized(r *http.Request) bool {
-	if s.token == "" || !strings.HasPrefix(r.URL.Path, "/api/") || r.URL.Path == "/api/system/health" {
-		return true
-	}
-	scheme, value, ok := strings.Cut(r.Header.Get("Authorization"), " ")
-	if !ok || !strings.EqualFold(scheme, "Bearer") {
-		return false
-	}
-	return subtle.ConstantTimeCompare([]byte(strings.TrimSpace(value)), []byte(s.token)) == 1
 }
 
 func (s *server) handleLiveness(w http.ResponseWriter, _ *http.Request) {

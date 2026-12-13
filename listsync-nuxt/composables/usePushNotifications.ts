@@ -35,11 +35,19 @@ function errorMessage(error: any): string {
  * Browser push registration for ListSync.
  *
  * The FCM web config and VAPID key come from public runtime config, so the
- * same image works for every deployment. Tokens are registered with the
- * backend through a Nuxt route that attaches the signed-in identity.
+ * same image works for every deployment. In the static build those values are
+ * supplied at runtime by the Go backend and merged in by
+ * plugins/public-config.client.ts, so anything read here must wait for that
+ * overlay (`configReady`) instead of trusting the build-time defaults.
  */
 export function usePushNotifications() {
   const config = useRuntimeConfig().public
+  // Exposed by plugins/public-config.client.ts; resolves (never rejects) once
+  // the backend config has been merged, or immediately on failure.
+  const configOverlay = (useNuxtApp() as { $publicConfigReady?: Promise<void> }).$publicConfigReady
+  // Bumped by the plugin after the overlay settles; read by the computeds below
+  // so they re-evaluate once the Go-supplied values are in place.
+  const configRevision = useState<number>('listsync-public-config-rev', () => 0)
   const status = ref<PushStatus>(emptyStatus())
   const supported = ref(false)
   const busy = ref(false)
@@ -48,27 +56,47 @@ export function usePushNotifications() {
   let app: FirebaseApp | null = null
   let foregroundBound = false
 
-  const webConfig = computed(() => ({
-    apiKey: String(config.fcmApiKey || ''),
-    authDomain: String(config.fcmAuthDomain || ''),
-    projectId: String(config.fcmProjectId || ''),
-    storageBucket: String(config.fcmStorageBucket || ''),
-    messagingSenderId: String(config.fcmMessagingSenderId || ''),
-    appId: String(config.fcmAppId || ''),
-    measurementId: String(config.fcmMeasurementId || ''),
-  }))
+  const webConfig = computed(() => {
+    // Dependency on the runtime-config overlay revision (see plugin), so this
+    // recomputes once the Go-supplied values are merged in.
+    void configRevision.value
+    return {
+      apiKey: String(config.fcmApiKey || ''),
+      authDomain: String(config.fcmAuthDomain || ''),
+      projectId: String(config.fcmProjectId || ''),
+      storageBucket: String(config.fcmStorageBucket || ''),
+      messagingSenderId: String(config.fcmMessagingSenderId || ''),
+      appId: String(config.fcmAppId || ''),
+      measurementId: String(config.fcmMeasurementId || ''),
+    }
+  })
 
-  const clientConfigured = computed(
-    () =>
+  const clientConfigured = computed(() => {
+    // `webConfig` already tracks the overlay revision; read it first so the
+    // remaining fcm* reads below are re-evaluated together with it.
+    const web = webConfig.value
+    void configRevision.value
+    return (
       truthy(config.fcmEnabled) &&
-      Boolean(webConfig.value.apiKey) &&
-      Boolean(webConfig.value.projectId) &&
-      Boolean(webConfig.value.messagingSenderId) &&
-      Boolean(webConfig.value.appId) &&
-      Boolean(config.fcmVapidKey),
-  )
+      Boolean(web.apiKey) &&
+      Boolean(web.projectId) &&
+      Boolean(web.messagingSenderId) &&
+      Boolean(web.appId) &&
+      Boolean(config.fcmVapidKey)
+    )
+  })
 
   const registered = computed(() => status.value.user_token_count > 0)
+
+  /** Wait for the runtime config overlay before reading fcm* values. */
+  async function configReady(): Promise<void> {
+    if (!configOverlay) return
+    try {
+      await configOverlay
+    } catch {
+      // Non-fatal: fall through with the build-time defaults.
+    }
+  }
 
   function ensureApp(): FirebaseApp {
     if (app) return app
@@ -98,6 +126,7 @@ export function usePushNotifications() {
 
   async function init() {
     if (!import.meta.client) return
+    await configReady()
     supported.value =
       'Notification' in window && 'serviceWorker' in navigator && (await isSupported().catch(() => false))
     permission.value = 'Notification' in window ? Notification.permission : 'denied'
@@ -113,6 +142,7 @@ export function usePushNotifications() {
 
   async function enable() {
     error.value = ''
+    await configReady()
     if (!supported.value) {
       error.value = 'This browser does not support web push notifications.'
       return false
@@ -163,6 +193,7 @@ export function usePushNotifications() {
 
   async function disable() {
     error.value = ''
+    await configReady()
     busy.value = true
     try {
       if (clientConfigured.value) {

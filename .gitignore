@@ -319,3 +319,10 @@ pyrightconfig.json
 
 # Zensical build output
 site/
+
+# Static frontend export written here by `nuxt generate` (or the Docker build).
+# The placeholder index.html stays tracked; generated files must not dirty the
+# tree. The leading re-include defeats the generic `dist/` rule above.
+!backend/internal/webui/dist/
+backend/internal/webui/dist/*
+!backend/internal/webui/dist/index.html

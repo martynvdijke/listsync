@@ -291,7 +291,11 @@ func (s *server) handlePushTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	email, _ := pushIdentity(r)
+	// Scope the test to the caller resolved by the auth gate. listFCMTokensFromDB
+	// already treats an empty email as "every registered token", which is the
+	// only sensible target when the identity is unknown (auth mode off, or a
+	// forward request from an untrusted peer).
+	email := pushCaller(r).Email
 	tokens, err := pushListTokens(r.Context(), pushDatabasePath(), email)
 	if err != nil {
 		s.logger.Error("list push tokens", "path", r.URL.Path, "error", err)

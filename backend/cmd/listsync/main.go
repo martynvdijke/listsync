@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"github.com/martynvdijke/listsync/backend/internal/api"
 	"github.com/martynvdijke/listsync/backend/internal/config"
 	"github.com/martynvdijke/listsync/backend/internal/store"
+	"github.com/martynvdijke/listsync/backend/internal/webui"
 )
 
 func main() {
@@ -34,12 +36,21 @@ func main() {
 	}
 	defer db.Close()
 
+	staticFS, err := fs.Sub(webui.FS, "dist")
+	if err != nil {
+		logger.Error("open embedded frontend", "error", err)
+		os.Exit(1)
+	}
+
 	handler, err := api.New(db, api.Options{
 		APIToken:       cfg.APIToken,
 		AllowedOrigins: cfg.AllowedOrigins,
 		LegacyAPIURL:   cfg.LegacyAPIURL,
 		Logger:         logger,
 		DataDir:        cfg.DataDir,
+		StaticFS:       staticFS,
+		AuthMode:       cfg.AuthMode,
+		TrustedProxies: cfg.TrustedProxies,
 	})
 	if err != nil {
 		logger.Error("configure API", "error", err)

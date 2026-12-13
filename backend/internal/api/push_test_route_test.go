@@ -7,6 +7,7 @@ import (
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
+	"database/sql"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
@@ -140,12 +141,21 @@ func withPushGlobals(t *testing.T, srv *httptest.Server, tokens []string) *pushC
 
 func runPushTest(t *testing.T, st Store) (int, map[string]any) {
 	t.Helper()
+	return runPushTestAs(t, st, "")
+}
+
+// runPushTestAs drives the handler with the identity the auth gate would have
+// placed in the request context. An empty email is the unknown-identity case.
+func runPushTestAs(t *testing.T, st Store, email string) (int, map[string]any) {
+	t.Helper()
 	server := &server{
 		store:  st,
 		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
 	}
+	request := httptest.NewRequest(http.MethodPost, "/api/notifications/push/test", nil)
+	request = request.WithContext(context.WithValue(request.Context(), authContextKey{}, authIdentity{Email: email}))
 	recorder := httptest.NewRecorder()
-	server.handlePushTest(recorder, httptest.NewRequest(http.MethodPost, "/api/notifications/push/test", nil))
+	server.handlePushTest(recorder, request)
 	body := map[string]any{}
 	if recorder.Body.Len() > 0 {
 		if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
@@ -153,6 +163,84 @@ func runPushTest(t *testing.T, st Store) (int, map[string]any) {
 		}
 	}
 	return recorder.Code, body
+}
+
+func TestPushTestUnknownIdentityTargetsAllTokens(t *testing.T) {
+	srv, _, key := newPushTestServer(t, http.StatusOK, http.StatusOK, `{"name":"projects/x/messages/1"}`)
+	defer srv.Close()
+	withPushGlobals(t, srv, []string{"tok-1"})
+	var gotEmail string
+	pushListTokens = func(_ context.Context, _ string, email string) ([]string, error) {
+		gotEmail = email
+		return []string{"tok-1"}, nil
+	}
+	t.Setenv("FCM_ENABLED", "true")
+	t.Setenv("FCM_SERVICE_ACCOUNT_FILE", writeServiceAccount(t, key, ""))
+
+	status, body := runPushTest(t, &pushRouteStore{})
+	if status != http.StatusOK || body["success"] != true {
+		t.Fatalf("status/body = %d/%#v", status, body)
+	}
+	if gotEmail != "" {
+		t.Fatalf("token lookup email = %q, want empty (all tokens)", gotEmail)
+	}
+}
+
+func TestPushTestKnownIdentityScopesToUser(t *testing.T) {
+	srv, _, key := newPushTestServer(t, http.StatusOK, http.StatusOK, `{"name":"projects/x/messages/1"}`)
+	defer srv.Close()
+	withPushGlobals(t, srv, []string{"tok-1"})
+	var gotEmail string
+	pushListTokens = func(_ context.Context, _ string, email string) ([]string, error) {
+		gotEmail = email
+		return []string{"tok-1"}, nil
+	}
+	t.Setenv("FCM_ENABLED", "true")
+	t.Setenv("FCM_SERVICE_ACCOUNT_FILE", writeServiceAccount(t, key, ""))
+
+	status, body := runPushTestAs(t, &pushRouteStore{}, "a@b")
+	if status != http.StatusOK || body["success"] != true {
+		t.Fatalf("status/body = %d/%#v", status, body)
+	}
+	if gotEmail != "a@b" {
+		t.Fatalf("token lookup email = %q, want a@b", gotEmail)
+	}
+}
+
+func TestListFCMTokensScopesByEmail(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "push.db")
+	db, err := sql.Open("sqlite", "file:"+dbPath)
+	if err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TABLE fcm_tokens (
+		token TEXT PRIMARY KEY,
+		user_email TEXT,
+		last_seen TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+	)`); err != nil {
+		t.Fatalf("create table: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO fcm_tokens (token, user_email) VALUES
+		('tok-a', 'a@b'),
+		('tok-c', 'c@d')`); err != nil {
+		t.Fatalf("insert tokens: %v", err)
+	}
+
+	all, err := listFCMTokensFromDB(context.Background(), dbPath, "")
+	if err != nil {
+		t.Fatalf("list all tokens: %v", err)
+	}
+	if len(all) != 2 {
+		t.Fatalf("all tokens = %#v, want 2", all)
+	}
+	scoped, err := listFCMTokensFromDB(context.Background(), dbPath, "a@b")
+	if err != nil {
+		t.Fatalf("list scoped tokens: %v", err)
+	}
+	if len(scoped) != 1 || scoped[0] != "tok-a" {
+		t.Fatalf("scoped tokens = %#v, want [tok-a]", scoped)
+	}
 }
 
 func TestPushTestSuccess(t *testing.T) {

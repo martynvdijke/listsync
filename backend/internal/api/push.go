@@ -15,12 +15,13 @@ import (
 // maxPushTokenLength is the Python service's _MAX_TOKEN_LENGTH.
 const maxPushTokenLength = 4096
 
-// pushIdentity reads the identity the Nuxt server proxy injects. The browser
-// never supplies these headers directly.
-func pushIdentity(r *http.Request) (email, name string) {
-	email = strings.ToLower(strings.TrimSpace(r.Header.Get("x-listsync-user")))
-	name = strings.TrimSpace(r.Header.Get("x-listsync-user-name"))
-	return email, name
+// pushCaller returns the identity the auth gate resolved for this request.
+// Identity never comes from a browser-settable header: wrap strips
+// x-listsync-* and stores the trusted result in the request context. An empty
+// Email means the identity is unknown (auth mode off, or forward mode without
+// a trusted peer).
+func pushCaller(r *http.Request) authIdentity {
+	return identityFromContext(r.Context())
 }
 
 // readPushPayload decodes a JSON object body the way the Python routers do: an
@@ -78,14 +79,11 @@ func payloadString(value any) string {
 	}
 }
 
-// pushUserAgent is the x-listsync-user-agent header, falling back to the payload
-// user_agent, truncated to 400 characters like the Python router.
-func pushUserAgent(r *http.Request, payload map[string]any) string {
-	value := r.Header.Get("x-listsync-user-agent")
-	if value == "" {
-		value = payloadString(payload["user_agent"])
-	}
-	runes := []rune(value)
+// pushUserAgent is the real User-Agent of the registering browser, truncated
+// to 400 characters like the Python router. It is read from the request only:
+// a client-supplied header or payload field must never be trusted.
+func pushUserAgent(r *http.Request) string {
+	runes := []rune(r.UserAgent())
 	if len(runes) > 400 {
 		runes = runes[:400]
 	}
@@ -154,12 +152,20 @@ func pushConfigurationError() *string {
 
 // handlePushStatus serves GET /api/notifications/push/status.
 func (s *server) handlePushStatus(w http.ResponseWriter, r *http.Request) {
-	email, _ := pushIdentity(r)
+	identity := pushCaller(r)
+	email := identity.Email
 
 	counts, err := s.store.FCMTokenCounts(r.Context(), email)
 	if err != nil {
 		s.internalError(w, r, "load push token counts", err)
 		return
+	}
+
+	userTokenCount := counts.UserTokens
+	if email == "" {
+		// Unknown identity: FCMTokenCounts("") only returns the total, which is
+		// exactly the pool this caller can affect.
+		userTokenCount = counts.Total
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -169,7 +175,8 @@ func (s *server) handlePushStatus(w http.ResponseWriter, r *http.Request) {
 		"vapid_public_key": strings.TrimSpace(os.Getenv("FCM_VAPID_PUBLIC_KEY")),
 		"error":            pushConfigurationError(),
 		"token_count":      counts.Total,
-		"user_token_count": counts.UserTokens,
+		"user_token_count": userTokenCount,
+		"identity_known":   email != "",
 	})
 }
 
@@ -186,31 +193,32 @@ func (s *server) handlePushRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	email, name := pushIdentity(r)
+	identity := pushCaller(r)
 	if err := s.store.RegisterFCMToken(r.Context(), store.FCMTokenRegistration{
 		Token:     token,
-		UserEmail: email,
-		UserName:  name,
-		UserAgent: pushUserAgent(r, payload),
+		UserEmail: identity.Email,
+		UserName:  identity.Name,
+		UserAgent: pushUserAgent(r),
 	}); err != nil {
 		s.logger.Error("store push registration", "error", err)
 		writeError(w, http.StatusInternalServerError, "Could not store the push registration")
 		return
 	}
 
-	counts, err := s.store.FCMTokenCounts(r.Context(), email)
+	counts, err := s.store.FCMTokenCounts(r.Context(), identity.Email)
 	if err != nil {
 		s.internalError(w, r, "load push token counts", err)
 		return
 	}
 	tokenCount := counts.Total
-	if email != "" {
+	if identity.Email != "" {
 		tokenCount = counts.UserTokens
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"success":     true,
-		"token_count": tokenCount,
+		"success":        true,
+		"token_count":    tokenCount,
+		"identity_known": identity.Email != "",
 	})
 }
 
@@ -227,7 +235,7 @@ func (s *server) handlePushUnregister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	email, _ := pushIdentity(r)
+	email := pushCaller(r).Email
 	removed, err := s.store.UnregisterFCMToken(r.Context(), token, email)
 	if err != nil {
 		s.internalError(w, r, "unregister push token", err)

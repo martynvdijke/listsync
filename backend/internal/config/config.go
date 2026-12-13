@@ -35,6 +35,16 @@ type Config struct {
 	// the same precedence internal/api and internal/sync already use:
 	// LISTS_SYNC_DATA_DIR, then the directory of LISTS_SYNC_DB, then "data".
 	DataDir string
+
+	// AuthMode is "off" (default, open) or "forward" (trust the configured
+	// reverse proxies' remote-* headers). Native OIDC is not served by this
+	// build, so OIDC_ENABLED is rejected at startup.
+	AuthMode string
+
+	// TrustedProxies is the validated CIDR list from
+	// LISTS_SYNC_TRUSTED_PROXIES. Only a direct peer inside one of these
+	// prefixes may assert identity through remote-email/remote-name.
+	TrustedProxies []string
 }
 
 // Addr returns the host:port the HTTP server should bind.
@@ -53,6 +63,25 @@ func Load() (Config, error) {
 		LegacyAPIURL:    strings.TrimRight(strings.TrimSpace(os.Getenv("LISTS_SYNC_LEGACY_API_URL")), "/"),
 		ShutdownTimeout: 10 * time.Second,
 		EngineEnabled:   envBool("LISTS_SYNC_ENGINE_ENABLED"),
+		AuthMode:        strings.ToLower(envOr("LISTS_SYNC_AUTH_MODE", "off")),
+	}
+
+	switch cfg.AuthMode {
+	case "off", "forward":
+	default:
+		return Config{}, fmt.Errorf(`LISTS_SYNC_AUTH_MODE must be "off" or "forward", got %q`, cfg.AuthMode)
+	}
+
+	trusted, err := parseTrustedProxies(os.Getenv("LISTS_SYNC_TRUSTED_PROXIES"))
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.TrustedProxies = trusted
+	if cfg.AuthMode == "forward" && len(cfg.TrustedProxies) == 0 {
+		return Config{}, fmt.Errorf("LISTS_SYNC_AUTH_MODE=forward requires LISTS_SYNC_TRUSTED_PROXIES")
+	}
+	if envTruthy("OIDC_ENABLED") {
+		return Config{}, fmt.Errorf("OIDC_ENABLED is set, but native OIDC is not served by this build; use LISTS_SYNC_AUTH_MODE=forward behind your proxy")
 	}
 
 	cfg.DataDir = resolveDataDir(cfg.DatabasePath)
@@ -104,6 +133,32 @@ func resolveDataDir(databasePath string) string {
 		return dir
 	}
 	return filepath.Dir(databasePath)
+}
+
+// parseTrustedProxies validates the comma-separated CIDR list and rejects a
+// catch-all prefix, which would make every direct peer trusted.
+func parseTrustedProxies(value string) ([]string, error) {
+	proxies := splitList(value)
+	for _, proxy := range proxies {
+		_, network, err := net.ParseCIDR(proxy)
+		if err != nil {
+			return nil, fmt.Errorf("LISTS_SYNC_TRUSTED_PROXIES entry %q is not a valid CIDR: %w", proxy, err)
+		}
+		if ones, _ := network.Mask.Size(); ones == 0 {
+			return nil, fmt.Errorf("LISTS_SYNC_TRUSTED_PROXIES must not contain %q", proxy)
+		}
+	}
+	return proxies, nil
+}
+
+// envTruthy is the application-wide boolean convention, including "on" which
+// OIDC deployments historically use.
+func envTruthy(key string) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
+	case "1", "true", "yes", "on":
+		return true
+	}
+	return false
 }
 
 func splitList(value string) []string {

@@ -118,3 +118,67 @@ func TestLoadDataDirPrecedence(t *testing.T) {
 		t.Fatalf("DataDir = %q, want the explicit LISTS_SYNC_DATA_DIR", cfg.DataDir)
 	}
 }
+
+func TestLoadAuthDefaults(t *testing.T) {
+	t.Setenv("LISTS_SYNC_AUTH_MODE", "")
+	t.Setenv("LISTS_SYNC_TRUSTED_PROXIES", "")
+	t.Setenv("OIDC_ENABLED", "")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.AuthMode != "off" {
+		t.Fatalf("AuthMode = %q, want off", cfg.AuthMode)
+	}
+	if len(cfg.TrustedProxies) != 0 {
+		t.Fatalf("TrustedProxies = %#v, want empty", cfg.TrustedProxies)
+	}
+}
+
+func TestLoadAuthForwardWithProxies(t *testing.T) {
+	t.Setenv("LISTS_SYNC_AUTH_MODE", "forward")
+	t.Setenv("LISTS_SYNC_TRUSTED_PROXIES", "10.0.0.0/8, 192.168.1.0/24")
+	t.Setenv("OIDC_ENABLED", "")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if cfg.AuthMode != "forward" || len(cfg.TrustedProxies) != 2 {
+		t.Fatalf("auth config = %q/%#v", cfg.AuthMode, cfg.TrustedProxies)
+	}
+}
+
+func TestLoadAuthRejectsUnsafeConfigurations(t *testing.T) {
+	cases := []struct {
+		name      string
+		mode      string
+		proxies   string
+		oidc      string
+		wantError bool
+	}{
+		{"forward without proxies", "forward", "", "", true},
+		{"ipv4 catch-all", "forward", "0.0.0.0/0", "", true},
+		{"ipv6 catch-all", "forward", "::/0", "", true},
+		{"invalid cidr", "forward", "not-a-cidr", "", true},
+		{"invalid mode", "strict", "10.0.0.0/8", "", true},
+		{"oidc enabled", "off", "", "true", true},
+		{"oidc enabled forward", "forward", "10.0.0.0/8", "on", true},
+		{"forward valid", "forward", "10.0.0.0/8", "false", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("LISTS_SYNC_AUTH_MODE", tc.mode)
+			t.Setenv("LISTS_SYNC_TRUSTED_PROXIES", tc.proxies)
+			t.Setenv("OIDC_ENABLED", tc.oidc)
+			_, err := Load()
+			if tc.wantError && err == nil {
+				t.Fatal("Load() succeeded, want error")
+			}
+			if !tc.wantError && err != nil {
+				t.Fatalf("Load() error = %v", err)
+			}
+		})
+	}
+}

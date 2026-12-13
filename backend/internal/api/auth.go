@@ -1,0 +1,385 @@
+package api
+
+import (
+	"context"
+	"crypto/subtle"
+	"net"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"os"
+	"strings"
+)
+
+// Authentication is resolved from the request's direct peer address. In
+// "forward" mode only a peer inside LISTS_SYNC_TRUSTED_PROXIES may assert an
+// identity through the remote-email/remote-name/remote-groups headers the
+// reverse proxy injects. Browser-supplied x-listsync-* identity headers are
+// always stripped and re-derived.
+const (
+	authModeOff     = "off"
+	authModeForward = "forward"
+
+	sourceDisabled  = "disabled"
+	sourceForward   = "forward-auth"
+	sourceAnonymous = "anonymous"
+
+	reasonUnauthenticated = "unauthenticated"
+	reasonNotAllowed      = "not_allowed"
+)
+
+// authIdentity is the resolved caller. Allowed is independent of
+// Authenticated so a known email outside OIDC_ALLOWED_EMAILS can be told apart
+// from an anonymous request.
+type authIdentity struct {
+	Authenticated bool
+	Allowed       bool
+	Source        string
+	Email         string
+	Name          string
+	Groups        []string
+	Reason        string
+}
+
+type authContextKey struct{}
+
+func identityFromContext(ctx context.Context) authIdentity {
+	identity, _ := ctx.Value(authContextKey{}).(authIdentity)
+	return identity
+}
+
+// parseAuthOptions normalises Options values and applies the same fail-closed
+// checks as config.Load. It is called by New so direct API construction cannot
+// silently weaken the gate.
+func parseAuthOptions(mode string, trusted []string) (string, []netip.Prefix, error) {
+	mode = strings.ToLower(strings.TrimSpace(mode))
+	if mode == "" {
+		mode = authModeOff
+	}
+	switch mode {
+	case authModeOff, authModeForward:
+	default:
+		return "", nil, &authConfigError{`LISTS_SYNC_AUTH_MODE must be "off" or "forward"`}
+	}
+
+	prefixes := make([]netip.Prefix, 0, len(trusted))
+	for _, entry := range trusted {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		prefix, err := netip.ParsePrefix(entry)
+		if err != nil {
+			return "", nil, &authConfigError{"LISTS_SYNC_TRUSTED_PROXIES entry is not a valid CIDR: " + entry}
+		}
+		if prefix.Bits() == 0 {
+			return "", nil, &authConfigError{"LISTS_SYNC_TRUSTED_PROXIES must not contain " + entry}
+		}
+		prefixes = append(prefixes, prefix)
+	}
+	if mode == authModeForward && len(prefixes) == 0 {
+		return "", nil, &authConfigError{"LISTS_SYNC_AUTH_MODE=forward requires LISTS_SYNC_TRUSTED_PROXIES"}
+	}
+	return mode, prefixes, nil
+}
+
+type authConfigError struct{ message string }
+
+func (e *authConfigError) Error() string { return e.message }
+
+// parseAllowedEmails mirrors the Nuxt splitList/lowercase handling of
+// OIDC_ALLOWED_EMAILS or OIDC_ALLOWED_EMAIL.
+func parseAllowedEmails() []string {
+	raw := strings.TrimSpace(os.Getenv("OIDC_ALLOWED_EMAILS"))
+	if raw == "" {
+		raw = strings.TrimSpace(os.Getenv("OIDC_ALLOWED_EMAIL"))
+	}
+	if raw == "" {
+		return nil
+	}
+	emails := make([]string, 0)
+	for _, part := range strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == ';' || r == ' ' || r == '\t' || r == '\n' || r == '\r'
+	}) {
+		if trimmed := strings.ToLower(strings.TrimSpace(part)); trimmed != "" {
+			emails = append(emails, trimmed)
+		}
+	}
+	return emails
+}
+
+// resolveIdentity implements the trusted-peer rule. It never reads identity
+// from the URL or from the browser's x-listsync-* headers: those headers are
+// stripped in wrap before this runs.
+func (s *server) resolveIdentity(r *http.Request) authIdentity {
+	if s.authMode != authModeForward {
+		// Open mode has no trust boundary and therefore no identity. Handlers
+		// that need one must treat the empty Email as "unknown".
+		return authIdentity{
+			Authenticated: true,
+			Allowed:       true,
+			Source:        sourceDisabled,
+		}
+	}
+	if !s.peerTrusted(r.RemoteAddr) {
+		return authIdentity{Source: sourceAnonymous, Reason: reasonUnauthenticated}
+	}
+
+	email := strings.ToLower(strings.TrimSpace(r.Header.Get("remote-email")))
+	if email == "" {
+		return authIdentity{Source: sourceAnonymous, Reason: reasonUnauthenticated}
+	}
+
+	identity := authIdentity{
+		Authenticated: true,
+		Allowed:       true,
+		Source:        sourceForward,
+		Email:         email,
+		Name:          strings.TrimSpace(r.Header.Get("remote-name")),
+		Groups:        splitGroups(r.Header.Get("remote-groups")),
+	}
+	if len(s.allowedEmails) > 0 {
+		allowed := false
+		for _, candidate := range s.allowedEmails {
+			if candidate == email {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			identity.Allowed = false
+			identity.Reason = reasonNotAllowed
+		}
+	}
+	return identity
+}
+
+func splitGroups(value string) []string {
+	if strings.TrimSpace(value) == "" {
+		return nil
+	}
+	groups := make([]string, 0)
+	for _, part := range strings.FieldsFunc(value, func(r rune) bool {
+		return r == ',' || r == ';'
+	}) {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			groups = append(groups, trimmed)
+		}
+	}
+	return groups
+}
+
+// peerTrusted reports whether the direct peer address falls inside a trusted
+// proxy CIDR. RemoteAddr is the only input: forwarding headers are ignored
+// until the peer itself is trusted.
+func (s *server) peerTrusted(remoteAddr string) bool {
+	host, _, err := net.SplitHostPort(remoteAddr)
+	if err != nil {
+		host = remoteAddr
+	}
+	host = strings.Trim(host, "[]")
+	address, err := netip.ParseAddr(host)
+	if err != nil {
+		return false
+	}
+	address = address.Unmap()
+	for _, prefix := range s.trustedProxies {
+		if prefix.Contains(address) {
+			return true
+		}
+	}
+	return false
+}
+
+// identityHeaders are stripped from every inbound request in wrap before
+// routing, so neither a browser nor an untrusted peer can impersonate a user
+// through them. They are deleted unconditionally and never re-emitted: the
+// resolved identity travels in the request context instead of in headers, so
+// no downstream handler (including the legacy proxy) can be spoofed.
+var identityHeaders = []string{
+	"x-listsync-user",
+	"x-listsync-user-name",
+	"x-listsync-user-agent",
+}
+
+func stripIdentityHeaders(r *http.Request) {
+	for _, header := range identityHeaders {
+		r.Header.Del(header)
+	}
+}
+
+// isPublicPath reports the paths that never require an identity in forward
+// mode. It mirrors the Nuxt middleware's isPublicPath.
+func isPublicPath(path string) bool {
+	switch path {
+	case "/healthz", "/login", "/auth", "/firebase-messaging-sw.js", "/favicon.ico", "/robots.txt":
+		return true
+	}
+	if strings.HasPrefix(path, "/login/") || strings.HasPrefix(path, "/auth/") || strings.HasPrefix(path, "/_nuxt/") {
+		return true
+	}
+	return false
+}
+
+// isPublicAPIPath exempts the three API routes that must answer before login.
+func isPublicAPIPath(path string) bool {
+	switch path {
+	case "/api/system/health", "/api/auth/session", "/api/config/public":
+		return true
+	}
+	return false
+}
+
+func isNavigation(r *http.Request) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
+	}
+	return strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/html")
+}
+
+// tokenValid reports whether a constant-time Bearer token matches the configured
+// API token. An unconfigured token never matches.
+func (s *server) tokenValid(r *http.Request) bool {
+	if s.token == "" {
+		return false
+	}
+	scheme, value, ok := strings.Cut(r.Header.Get("Authorization"), " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(strings.TrimSpace(value)), []byte(s.token)) == 1
+}
+
+// authGate applies the forward-auth rules. It returns false when it has already
+// written a response.
+func (s *server) authGate(w http.ResponseWriter, r *http.Request, identity authIdentity) bool {
+	tokenOK := s.tokenValid(r)
+
+	if s.authMode != authModeForward {
+		// Today's behaviour: only /api/* is token-protected, and only when a
+		// token is configured.
+		if s.token != "" && strings.HasPrefix(r.URL.Path, "/api/") && !isPublicAPIPath(r.URL.Path) && !tokenOK {
+			w.Header().Set("WWW-Authenticate", "Bearer")
+			writeError(w, http.StatusUnauthorized, "Missing or invalid API token")
+			return false
+		}
+		return true
+	}
+
+	if s.crossOriginRequest(r) {
+		writeError(w, http.StatusForbidden, "Cross-origin request rejected")
+		return false
+	}
+
+	if isPublicPath(r.URL.Path) || isPublicAPIPath(r.URL.Path) {
+		return true
+	}
+
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		if tokenOK {
+			return true
+		}
+		if !identity.Authenticated {
+			writeError(w, http.StatusUnauthorized, "Authentication required")
+			return false
+		}
+		if !identity.Allowed {
+			writeError(w, http.StatusForbidden, "Email not allowed")
+			return false
+		}
+		return true
+	}
+
+	if isNavigation(r) {
+		if tokenOK {
+			return true
+		}
+		if !identity.Authenticated {
+			redirectToLogin(w, r, false)
+			return false
+		}
+		if !identity.Allowed {
+			redirectToLogin(w, r, true)
+			return false
+		}
+	}
+	return true
+}
+
+// crossOriginRequest rejects state-changing API calls carrying a foreign
+// Origin. Requests without an Origin (CLI, server-to-server) are allowed.
+func (s *server) crossOriginRequest(r *http.Request) bool {
+	switch r.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return false
+	}
+	if !strings.HasPrefix(r.URL.Path, "/api/") {
+		return false
+	}
+	origin := strings.TrimSpace(r.Header.Get("Origin"))
+	if origin == "" {
+		return false
+	}
+	parsed, err := url.Parse(origin)
+	if err != nil || parsed.Host == "" {
+		return true
+	}
+	return !strings.EqualFold(parsed.Host, r.Host)
+}
+
+// redirectToLogin sends a browser navigation to the login page, preserving the
+// requested path and query exactly as the Nuxt middleware does.
+func redirectToLogin(w http.ResponseWriter, r *http.Request, notAllowed bool) {
+	target := "/login?redirect=" + url.QueryEscape(r.URL.RequestURI())
+	if notAllowed {
+		target += "&error=not_allowed"
+	}
+	http.Redirect(w, r, target, http.StatusFound)
+}
+
+// handleAuthLogout serves POST /auth/logout. This build has no server-side
+// session to destroy: forward auth is owned by the reverse proxy and "off"
+// mode has no session at all. Native OIDC sessions arrive in a later change,
+// so the handler only tells the client how to proceed and always succeeds.
+func (s *server) handleAuthLogout(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success":      true,
+		"forward_auth": s.authMode == authModeForward,
+	})
+}
+
+// handleAuthSession serves GET /api/auth/session, mirroring the Nuxt route's
+// shape (and its null identity for anonymous/not-allowed callers).
+func (s *server) handleAuthSession(w http.ResponseWriter, r *http.Request) {
+	identity := identityFromContext(r.Context())
+	oidcEnabled := truthyEnvironment("OIDC_ENABLED")
+
+	authenticated := identity.Authenticated && identity.Allowed
+	var email, name, source, reason any
+	if authenticated {
+		// The disabled mode reports no identity, matching the Nuxt route.
+		if identity.Source != sourceDisabled {
+			if identity.Email != "" {
+				email = identity.Email
+			}
+			if identity.Name != "" {
+				name = identity.Name
+			}
+		}
+		if identity.Source != "" {
+			source = identity.Source
+		}
+	}
+	if identity.Reason != "" {
+		reason = identity.Reason
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"authenticated": authenticated,
+		"oidc_enabled":  oidcEnabled,
+		"email":         email,
+		"name":          name,
+		"source":        source,
+		"reason":        reason,
+	})
+}

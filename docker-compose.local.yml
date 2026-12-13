@@ -10,10 +10,12 @@ services:
       dockerfile: Dockerfile
     container_name: listsync-full
     ports:
-      # Frontend (Nuxt 3 Dashboard)
-      - "3222:3222"
-      # Backend API (Go)
+      # Single origin: the Go service serves the API and the embedded static
+      # frontend on 4222.
       - "4222:4222"
+      # Transition only: keep the old 3222 browser origin (localStorage,
+      # service worker, bookmarks) working. Remove after the transition release.
+      - "3222:4222"
     environment:
       # Timezone Configuration (set to Europe/London for BST/GMT, change as needed)
       # Timezone - Supports: IANA names (Europe/Paris), abbreviations (CET), offsets (UTC+1, GMT-5)
@@ -40,16 +42,24 @@ services:
       # Trakt API Configuration
       - TRAKT_CLIENT_ID=${TRAKT_CLIENT_ID:-}
 
-      # Internal API URL for frontend (Nuxt Nitro proxy handles /api internally)
-      # Browser traffic is proxied same-origin by Nuxt; no backend URL needed.
+      # Single origin: the Go service serves the browser app and /api on 4222,
+      # so no backend URL is needed. Kept empty deliberately.
       - NUXT_PUBLIC_API_URL=
-      # Optional shared secret. Nuxt injects it server-side; the browser never sees it.
+      # Optional shared secret, still accepted for non-browser API callers.
+      # Browser traffic is same-origin and no longer requires it.
       - LISTS_SYNC_API_TOKEN=${LISTS_SYNC_API_TOKEN:-}
+      # Only read by the retired Nuxt server proxy code; harmless here.
       - LISTS_SYNC_API_URL=http://127.0.0.1:4222
-      # The Python API process is retired; the Go backend serves /api on 4222.
+      # Optional fallback to a Python FastAPI process; empty in this image.
       - LISTS_SYNC_LEGACY_API_URL=
       # Python core still owns syncing; the Go engine must stay off.
       - LISTS_SYNC_ENGINE_ENABLED=false
+
+      # Authentication. "off" (default) trusts anything that can reach the
+      # port; "forward" trusts remote-* identity headers only from the CIDRs in
+      # LISTS_SYNC_TRUSTED_PROXIES (e.g. 172.16.0.0/12 for a Docker network).
+      - LISTS_SYNC_AUTH_MODE=${LISTS_SYNC_AUTH_MODE:-off}
+      - LISTS_SYNC_TRUSTED_PROXIES=${LISTS_SYNC_TRUSTED_PROXIES:-}
 
       # Docker-specific settings
       - RUNNING_IN_DOCKER=true
@@ -64,13 +74,12 @@ services:
       - ./logs:/var/log/supervisor
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:4222/api/system/health", "&&", "curl", "-f", "http://localhost:3222"]
+      test: ["CMD", "curl", "-f", "http://localhost:4222/api/system/health"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 60s
     # Note: Complete ListSync application with:
     # - Core sync service (python -m list_sync)
-    # - Go backend (port 4222)
-    # - Nuxt 3 frontend (port 3222)
+    # - Go backend serving the API and the embedded frontend (port 4222)
     # All managed by supervisor for reliability

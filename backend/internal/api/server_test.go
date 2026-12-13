@@ -45,6 +45,23 @@ type fakeStore struct {
 	lastSessionsQuery store.SyncSessionsQuery
 	lastSessionID     string
 	lastItemsQuery    store.ItemsQuery
+
+	seerrUsers    []store.SeerrUser
+	seerrUsersErr error
+
+	saveListParams []store.SaveListParams
+	saveListErr    error
+
+	updateListUserOK   bool
+	updateListUserErr  error
+	lastUpdateListType string
+	lastUpdateListID   string
+	lastUpdateUserID   string
+
+	deleteListOK     bool
+	deleteListErr    error
+	lastDeleteType   string
+	lastDeleteListID string
 }
 
 func (f *fakeStore) Ping(context.Context) error { return f.pingErr }
@@ -95,6 +112,25 @@ func (f *fakeStore) StatusBreakdown(context.Context) (store.StatusBreakdown, err
 func (f *fakeStore) Items(_ context.Context, q store.ItemsQuery) (store.ItemsPage, error) {
 	f.lastItemsQuery = q
 	return f.itemsPage, f.itemsPageErr
+}
+
+func (f *fakeStore) SeerrUsers(context.Context) ([]store.SeerrUser, error) {
+	return f.seerrUsers, f.seerrUsersErr
+}
+
+func (f *fakeStore) SaveList(_ context.Context, p store.SaveListParams) error {
+	f.saveListParams = append(f.saveListParams, p)
+	return f.saveListErr
+}
+
+func (f *fakeStore) UpdateListUser(_ context.Context, listType, listID, userID string) (bool, error) {
+	f.lastUpdateListType, f.lastUpdateListID, f.lastUpdateUserID = listType, listID, userID
+	return f.updateListUserOK, f.updateListUserErr
+}
+
+func (f *fakeStore) DeleteList(_ context.Context, listType, listID string) (bool, error) {
+	f.lastDeleteType, f.lastDeleteListID = listType, listID
+	return f.deleteListOK, f.deleteListErr
 }
 
 func newHandler(t *testing.T, st api.Store, opts api.Options) http.Handler {

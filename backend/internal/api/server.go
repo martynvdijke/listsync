@@ -32,6 +32,10 @@ type Store interface {
 	DataQuality(ctx context.Context) (store.DataQuality, error)
 	StatusBreakdown(ctx context.Context) (store.StatusBreakdown, error)
 	Items(ctx context.Context, q store.ItemsQuery) (store.ItemsPage, error)
+	SaveList(ctx context.Context, p store.SaveListParams) error
+	UpdateListUser(ctx context.Context, listType, listID, userID string) (bool, error)
+	DeleteList(ctx context.Context, listType, listID string) (bool, error)
+	SeerrUsers(ctx context.Context) ([]store.SeerrUser, error)
 }
 
 // Options configures the HTTP API.
@@ -87,6 +91,9 @@ func New(st Store, opts Options) (http.Handler, error) {
 	mux.HandleFunc("GET /api/stats/data-quality", server.handleDataQuality)
 	mux.HandleFunc("GET /api/stats/status-breakdown", server.handleStatusBreakdown)
 	mux.HandleFunc("GET /api/items", server.handleItems)
+	mux.HandleFunc("POST /api/lists", server.handleAddList)
+	mux.HandleFunc("PATCH /api/lists/", server.handleUpdateListUser)
+	mux.HandleFunc("DELETE /api/lists/", server.handleDeleteList)
 	mux.HandleFunc("/api/lists/", server.handleLegacy)
 	mux.HandleFunc("/api/", server.handleLegacy)
 	mux.HandleFunc("/", server.handleRoot)

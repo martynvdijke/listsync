@@ -1,3 +1,10 @@
+## [2.0.1](https://github.com/martynvdijke/listsync/compare/v2.0.0...v2.0.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* align docs and close post-release gaps ([76c0716](https://github.com/martynvdijke/listsync/commit/76c0716e52dfb4718f74538361a3036e33359193))
+
 # [2.0.0](https://github.com/martynvdijke/listsync/compare/v1.9.0...v2.0.0) (2026-12-13)
 
 

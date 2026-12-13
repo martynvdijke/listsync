@@ -1,3 +1,30 @@
+# [2.0.0](https://github.com/martynvdijke/listsync/compare/v1.9.0...v2.0.0) (2026-12-13)
+
+
+* feat!: drop the Python runtime ([7749f08](https://github.com/martynvdijke/listsync/commit/7749f08189a5bce856628582068fb494f725cf94))
+
+
+### Features
+
+* **backend:** add list write endpoints ([e1264ca](https://github.com/martynvdijke/listsync/commit/e1264ca7d65b3a28fdfcf6422a6ebba91c599d9d))
+* **backend:** add native OIDC and IMDb provider ([c23b249](https://github.com/martynvdijke/listsync/commit/c23b24998820a5b2f566f958a9b294fca7eed969))
+* **backend:** add providers and frontend cutover endpoints ([f08cecb](https://github.com/martynvdijke/listsync/commit/f08cecb2f7fbf054a70eab0b882eea9982faa220))
+* **backend:** add sync engine primitives ([a1392dc](https://github.com/martynvdijke/listsync/commit/a1392dc2ab87bfbf71ada89ff6bb22cd89bcb0c1))
+* **backend:** add sync session lifecycle and scheduler ([c2439bf](https://github.com/martynvdijke/listsync/commit/c2439bf5a209be2e81a9594c69c34ac93613a811))
+* **backend:** own the database schema and import configured lists ([c265537](https://github.com/martynvdijke/listsync/commit/c2655372d973040a627ce56ecf783cf35f4c5207))
+* **backend:** port remaining frontend endpoints ([b0ced45](https://github.com/martynvdijke/listsync/commit/b0ced45d14617c2b247de70f244084fd43f87012))
+* **backend:** port settings, setup and sync control endpoints ([da3f59b](https://github.com/martynvdijke/listsync/commit/da3f59b6f2345d3471075ddffb259b77ad5ce380))
+* **backend:** port sync-history and analytics read endpoints ([023612a](https://github.com/martynvdijke/listsync/commit/023612a848069df6410cac3d7ee97854c131f319))
+* **backend:** run the sync engine from the Go binary ([419f938](https://github.com/martynvdijke/listsync/commit/419f938aa5be2b988335a02fc9123679fc8b091e))
+* **backend:** serve the frontend from the Go service ([0736551](https://github.com/martynvdijke/listsync/commit/073655177e3424c5e5523362c7b00f0fd3bbb5bc))
+
+
+### BREAKING CHANGES
+
+* ListSync now ships a single Go service. The Python sync core,
+its API process, Chrome/Xvfb and Selenium are removed. The Letterboxd, MDBList
+and TVDB list providers and IMDb's browser fallback are no longer available.
+
 ## [1.9.1](https://github.com/martynvdijke/listsync/compare/v1.9.0...v1.9.1) (2026-12-10)
 
 # [1.9.0](https://github.com/martynvdijke/listsync/compare/v1.8.3...v1.9.0) (2026-12-07)

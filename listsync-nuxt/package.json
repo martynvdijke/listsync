@@ -8,9 +8,7 @@
     "generate": "nuxt generate",
     "preview": "nuxt preview",
     "postinstall": "nuxt prepare",
-    "openapi:export": "python3 ../scripts/export_openapi.py",
     "openapi:types": "openapi-typescript openapi.json -o types/api.ts",
-    "openapi": "npm run openapi:export && npm run openapi:types",
     "typecheck": "vue-tsc --noEmit -p tsconfig.contract.json",
     "typecheck:full": "vue-tsc --noEmit -p .nuxt/tsconfig.app.json"
   },

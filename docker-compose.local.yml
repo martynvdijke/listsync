@@ -1,8 +1,8 @@
 # Full deployment built from local source (Dockerfile).
-# Mode: full web UI + API + core sync, built on this machine.
+# Mode: one Go service serving the API, the embedded frontend and the sync
+# engine, built on this machine.
 #   Run:  docker compose -f docker-compose.local.yml up -d --build
 # Published image (no build): docker-compose.yml
-# Core-only (no web UI/API):  docker-compose.core.yml
 services:
   listsync-full:
     build:
@@ -50,10 +50,8 @@ services:
       - LISTS_SYNC_API_TOKEN=${LISTS_SYNC_API_TOKEN:-}
       # Only read by the retired Nuxt server proxy code; harmless here.
       - LISTS_SYNC_API_URL=http://127.0.0.1:4222
-      # Optional fallback to a Python FastAPI process; empty in this image.
-      - LISTS_SYNC_LEGACY_API_URL=
-      # Python core still owns syncing; the Go engine must stay off.
-      - LISTS_SYNC_ENGINE_ENABLED=false
+      # The Go service owns syncing in-process; keep it on.
+      - LISTS_SYNC_ENGINE_ENABLED=true
 
       # Authentication. "off" (default) trusts anything that can reach the
       # port; "forward" trusts remote-* identity headers only from the CIDRs in
@@ -63,8 +61,6 @@ services:
 
       # Docker-specific settings
       - RUNNING_IN_DOCKER=true
-      - NO_SANDBOX=1
-      - DISPLAY=:99
     volumes:
       # Persist data directory
       - ./data:/usr/src/app/data
@@ -80,6 +76,5 @@ services:
       retries: 3
       start_period: 60s
     # Note: Complete ListSync application with:
-    # - Core sync service (python -m list_sync)
-    # - Go backend serving the API and the embedded frontend (port 4222)
+    # - Go service serving the API, the embedded frontend and the sync engine
     # All managed by supervisor for reliability

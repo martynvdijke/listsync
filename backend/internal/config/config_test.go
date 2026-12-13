@@ -25,8 +25,8 @@ func TestLoadDefaults(t *testing.T) {
 	if cfg.DatabasePath != "data/list_sync.db" {
 		t.Fatalf("DatabasePath = %q", cfg.DatabasePath)
 	}
-	if cfg.EngineEnabled {
-		t.Fatal("EngineEnabled = true, want false by default")
+	if !cfg.EngineEnabled {
+		t.Fatal("EngineEnabled = false, want true by default")
 	}
 	if cfg.DataDir != "data" {
 		t.Fatalf("DataDir = %q, want data", cfg.DataDir)
@@ -73,7 +73,7 @@ func TestLoadEngineEnabledTruthiness(t *testing.T) {
 			t.Errorf("LISTS_SYNC_ENGINE_ENABLED=%q: EngineEnabled = false, want true", value)
 		}
 	}
-	for _, value := range []string{"false", "0", "no", "on", "", "enabled"} {
+	for _, value := range []string{"false", "0", "no", "on", "enabled"} {
 		t.Setenv("LISTS_SYNC_ENGINE_ENABLED", value)
 		cfg, err := Load()
 		if err != nil {
@@ -82,6 +82,15 @@ func TestLoadEngineEnabledTruthiness(t *testing.T) {
 		if cfg.EngineEnabled {
 			t.Errorf("LISTS_SYNC_ENGINE_ENABLED=%q: EngineEnabled = true, want false", value)
 		}
+	}
+	// Unset means the engine runs: it is the only sync process now.
+	t.Setenv("LISTS_SYNC_ENGINE_ENABLED", "")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if !cfg.EngineEnabled {
+		t.Error("LISTS_SYNC_ENGINE_ENABLED unset: EngineEnabled = false, want true")
 	}
 }
 

@@ -26,9 +26,10 @@ type Config struct {
 	AllowedOrigins  []string
 	ShutdownTimeout time.Duration
 
-	// EngineEnabled turns on the in-process sync engine. It defaults to false
-	// because a Python core may still be running the same syncs against the
-	// same database; enabling it requires stopping that process first.
+	// EngineEnabled turns on the in-process sync engine. It defaults to true:
+	// the Go service is the only process that owns syncing now, so a fresh
+	// deployment starts syncing without extra configuration. Set
+	// LISTS_SYNC_ENGINE_ENABLED=false to run the API read-only.
 	EngineEnabled bool
 
 	// DataDir holds sync request/cancel files and the image cache. It follows
@@ -66,7 +67,7 @@ func Load() (Config, error) {
 		APIToken:        strings.TrimSpace(os.Getenv("LISTS_SYNC_API_TOKEN")),
 		AllowedOrigins:  splitList(os.Getenv("CORS_ALLOWED_ORIGINS")),
 		ShutdownTimeout: 10 * time.Second,
-		EngineEnabled:   envBool("LISTS_SYNC_ENGINE_ENABLED"),
+		EngineEnabled:   envBoolDefault("LISTS_SYNC_ENGINE_ENABLED", true),
 		AuthMode:        strings.ToLower(envOr("LISTS_SYNC_AUTH_MODE", "off")),
 	}
 
@@ -114,11 +115,16 @@ func envOr(key, fallback string) string {
 	return fallback
 }
 
-// envBool applies the boolean convention already used for settings values in
-// internal/settings (whose truthy helper is unexported): "true", "1" and "yes",
-// case-insensitive, are true; everything else, including unset, is false.
-func envBool(key string) bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
+// envBoolDefault is envBool with an explicit fallback for an unset variable.
+// The truthy convention is the same: "true", "1" and "yes", case-insensitive,
+// are true; "false", "0" and "no" are false; any other non-empty value is
+// false, because a typo must not silently change the default.
+func envBoolDefault(key string, fallback bool) bool {
+	raw := strings.ToLower(strings.TrimSpace(os.Getenv(key)))
+	if raw == "" {
+		return fallback
+	}
+	switch raw {
 	case "true", "1", "yes":
 		return true
 	}

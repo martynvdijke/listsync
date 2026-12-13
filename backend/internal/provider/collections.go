@@ -15,8 +15,8 @@ import (
 )
 
 // CollectionsFileName is the bundled catalogue's filename, as shipped in
-// list_sync/providers/popular-collections-revised.json. The caller supplies the
-// directory via Options.DataDir.
+// data/popular-collections-revised.json. The caller supplies the directory via
+// Options.DataDir.
 const CollectionsFileName = "popular-collections-revised.json"
 
 // Collections serves franchise movie lists from the bundled JSON catalogue. It

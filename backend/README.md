@@ -1,14 +1,13 @@
 # ListSync Go backend
 
-This directory is the phased Python-to-Go backend migration. In the shipped
-image the Go process now replaces the Python FastAPI API on port 4222 **and
-serves the statically exported Nuxt frontend from the same process**, so the
-container no longer runs Node at all. The Python core (`list_sync`, with the
-browser-based providers) still owns syncing.
+ListSync ships one process. The Go service replaces the retired Python API on
+port 4222, serves the statically exported Nuxt frontend from the same process,
+owns the SQLite schema and runs the sync engine in-process. There is no Python
+runtime, no Node runtime and no browser automation in the image.
 
 The Go process creates and reads its own SQLite database and serves the whole
-API surface the Nuxt app calls. Nothing the frontend uses depends on Python;
-the browser-based providers remain the only Python code left.
+API surface the Nuxt app calls. Every list provider is implemented in Go under
+`internal/provider`.
 
 ## What works now
 
@@ -94,10 +93,12 @@ The list-items route accepts full list URLs encoded as one path segment, the
 same way the Nuxt client sends them (`%2F`). It parses the raw escaped path so a
 URL never gets split into multiple route segments.
 
-The HTTP/JSON providers now run in Go under `internal/provider` (collections,
-stevenlu, trakt, trakt_special, anilist, simkl), while the browser-based
-providers (letterboxd, mdblist, the TMDB/TVDB scraping, and IMDb's Selenium
-fallback) remain in Python.
+The providers run in Go under `internal/provider`: `imdb` (HTTP/JSON only, no
+browser), `trakt`, `trakt_special`, `anilist`, `simkl`, `stevenlu`, `tmdb` and
+`collections`. Letterboxd, MDBList, TVDB lists and IMDb's browser fallback are
+no longer supported because they require browser automation. `simkl` list
+fetching returns empty by design, because the Simkl API only exposes
+authenticated watchlists, not custom public lists.
 
 The collections catalogue (`popular-collections-revised.json`) is read from the
 data directory or `$LISTS_SYNC_COLLECTIONS_FILE`; it is not embedded in the
@@ -138,10 +139,10 @@ separate Nuxt origin, proxy or Node runtime is involved.
 | `LISTS_SYNC_PORT` | `4222` | Bind port |
 | `LISTS_SYNC_DB` | `data/list_sync.db` | SQLite database (created when absent) |
 | `LISTS_SYNC_ENV_FILE` | `.env` | Used by `/api/setup/status` |
-| `LISTS_SYNC_API_TOKEN` | unset | Optional bearer token, same rule as Python |
+| `LISTS_SYNC_API_TOKEN` | unset | Optional bearer token for non-browser API callers |
 | `CORS_ALLOWED_ORIGINS` | unset | Comma-separated opt-in browser origins |
 | `LISTS_SYNC_DATA_DIR` | unset | Sync request and cancel files; defaults to the database's directory |
-| `LISTS_SYNC_ENGINE_ENABLED` | `false` | Run syncs in the Go process instead of Python; stop the Python core first to avoid double syncs |
+| `LISTS_SYNC_ENGINE_ENABLED` | `true` | Run syncs in the Go process; set `false` for a read-only API |
 | `LISTS_SYNC_AUTH_MODE` | `off` | `off` (open) or `forward` (trust reverse-proxy identity headers); see below |
 | `LISTS_SYNC_TRUSTED_PROXIES` | unset | Comma-separated CIDRs allowed to assert `remote-*` identity in forward mode |
 | `OIDC_ENABLED` | unset | `1`/`true`/`yes`/`on` enables native OIDC login and gating |
@@ -222,48 +223,39 @@ routes.
 ## Build the image
 
 ```bash
-docker build -t listsync-go:dev backend
+docker build -t listsync:dev .
 ```
 
-That standalone image is a static, CGO-free Go binary on distroless, useful for
-testing the binary alone. The main `Dockerfile` builds the same binary in a
-`go-builder` stage and runs it in place of the Python API process.
+The root `Dockerfile` builds the Nuxt static export, embeds it in the Go binary
+and runs that binary as the only program under supervisor. The image is one
+HTTP origin on 4222 and contains CA certificates, tzdata, curl (for the
+healthcheck) and supervisor; there is no Python, Node or browser.
 
-## Migration plan
+`backend/Dockerfile` builds the same binary alone on distroless for testing the
+Go process without the frontend.
 
-1. **Read-only API slice** (done): lists, list items, health, setup state.
-2. **Sync history and analytics reads** (done): sync sessions, session
-   detail, history stats, sync stats, data quality, status breakdown, and the
-   paginated items view, with tests covering the query shaping.
-3. **Writes and sync control** (this change): list add/delete/user assignment,
-   interval, settings, and sync trigger/cancel.
-4. **Providers** (partly done): the HTTP/JSON providers — collections, stevenlu,
-   trakt, trakt_special, anilist and simkl — are ported in Go under
-   `internal/provider`. Browser-based providers (letterboxd, mdblist, the
-   TMDB/TVDB scraping, and IMDb's Selenium fallback) are the remaining gap and
-   stay in Python until a Go browser path survives IMDb's AWS WAF reliably.
+## Architecture
 
-   The Go binary can now run the sync engine itself: with
-   `LISTS_SYNC_ENGINE_ENABLED=true` it wires the provider registry, Seerr and
-   TMDB clients, sessions and scheduler in-process and syncs on the configured
-   interval. It stays opt-in because the Python core is still the default sync
-   runner and both processes share one database; enable it only after stopping
-   the Python core, or every item will be requested twice.
-5. **Frontend cutover** (done): the Go service serves the whole API surface the
-   Nuxt app calls, and the shipped image runs it in place of the Python API.
-   The Python API process is retired; step 6 then removes Nitro from the path.
-6. **Package** (done): the static Nuxt export is embedded in the Go binary and
-   served from the same process; the Node runtime and its supervisor program are
-   gone. The image is one HTTP origin on 4222.
+The Go service is the only runtime:
+
+1. **Store** creates and migrates the schema on open (`internal/store/schema.go`).
+2. **API** serves every `/api/**` route the Nuxt app calls (`internal/api`).
+3. **Frontend** embeds the static Nuxt export and serves it with SPA fallback
+   (`internal/webui`).
+4. **Auth**: bearer tokens, optional forward-auth headers and native OIDC.
+5. **Sync**: `internal/sync` runs the scheduler and the provider registry. The
+   engine is on by default; `LISTS_SYNC_ENGINE_ENABLED=false` makes the API
+   read-only.
+6. **Lists import**: on a database whose `lists` table is empty, startup imports
+   the `*_LISTS` settings once (`internal/listsimport`).
 
 ## Deliberate limitations
 
-- The Go service owns schema creation (the Python DDL is ported and applied
-  idempotently on open). It does not run Python's data migrations; a database
-  that Python already migrated is assumed to be current.
-- Writes exist, and the Go process can run full and single-list syncs itself
-  when `LISTS_SYNC_ENGINE_ENABLED=true`. That stays opt-in: the Python core is
-  still the default sync runner, and both processes share the database, so they
-  must not sync at the same time.
-- No IMDb scraping in Go. That is the highest-risk part and stays in Python for
-  now.
+- The store owns schema creation and applies it idempotently on open. It does
+  not run the retired Python data migrations; a database that Python already
+  migrated is assumed to be current.
+- Syncs run in this process only. Do not run a second sync against the same
+  database.
+- Letterboxd, MDBList, TVDB lists and IMDb's browser fallback are not available:
+  they require browser automation, which the Go service deliberately does not
+  ship. `simkl` list fetching returns empty by design.

@@ -1,10 +1,9 @@
 // Engine wiring: build and run the in-process sync engine.
 //
-// This file is deliberately thin. It resolves the same settings the Python core
-// reads, constructs the injectable pieces internal/sync expects, and hands back
-// a scheduler. Everything here is opt-in (LISTS_SYNC_ENGINE_ENABLED) because a
-// Python core process may still be running the same syncs against the same
-// database; enabling it without stopping Python would double every request.
+// This file is deliberately thin. It resolves the same settings the service
+// exposes, constructs the injectable pieces internal/sync expects, and hands
+// back a scheduler. The engine is on by default
+// (LISTS_SYNC_ENGINE_ENABLED); set it to false to run the API read-only.
 package main
 
 import (
@@ -33,7 +32,7 @@ import (
 const defaultEngineInterval = 12 * time.Hour
 
 // engineDisabledMessage is the one Info line main logs when the engine is off.
-const engineDisabledMessage = "sync engine disabled; the Python core remains the sync runner (set LISTS_SYNC_ENGINE_ENABLED=true after stopping it to run syncs here)"
+const engineDisabledMessage = "sync engine disabled (LISTS_SYNC_ENGINE_ENABLED=false); no syncs will run"
 
 // engineGetenv is the engine's only environment access. Tests replace it so
 // buildEngine never depends on the real environment.

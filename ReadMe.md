@@ -6,7 +6,7 @@
 ![GitHub stars](https://img.shields.io/github/stars/woahai321/list-sync?style=for-the-badge&color=8b5cf6&labelColor=6b21a8&logo=github&logoColor=white)
 ![GitHub release](https://img.shields.io/github/v/release/woahai321/list-sync?style=for-the-badge&color=8b5cf6&labelColor=6b21a8&logo=github&logoColor=white)
 ![Docker](https://img.shields.io/badge/Docker-Ready-8b5cf6?style=for-the-badge&labelColor=6b21a8&logo=docker&logoColor=white)
-![Python](https://img.shields.io/badge/Python-3.7%2B-8b5cf6?style=for-the-badge&labelColor=6b21a8&logo=python&logoColor=white)
+![Go](https://img.shields.io/badge/Go-1.27-8b5cf6?style=for-the-badge&labelColor=6b21a8&logo=go&logoColor=white)
 [![Website](https://img.shields.io/badge/Website-soluify.com-8b5cf6?style=for-the-badge&labelColor=6b21a8&logo=data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAACXBIWXMAAAsTAAALEwEAmpwYAAABKElEQVQ4jZXTMUoDQRQG4C+7YmFhYSHYWFgIHkAQPICFhYcQBEEQxGNYWHgIC0H0BsELWFhYWAQLC2GzxSzsLrOz2f0hMDDvzXvfzLz3ZkopKKMxxrjHJc7wjjd0UgpfZRYVgbM4P2AevZzEHlZwiU5KYa8QmMUNtnCMh5TCqCR0jgF6eEQfq1jHFfbRxHFKYVQQWMQIZxjGehObeEUH7ZTCJCcYx2Ub99jGEEtYwDnWsIk2LlIK/ZzALK7RwlKsPWMppfAc/m+0UwrTnKCBHt7iZnlp5/GCVkrhKyd4wg5WYv6NTkrhNSdoRd0b2Cg0z0dOcIj9uHnePG/+t/k3wR/kyUNUdQE+UAAAAABJRU5ErkJgg==)](https://soluify.com/)
 [![LinkedIn](https://img.shields.io/badge/LinkedIn-Follow-8b5cf6?style=for-the-badge&labelColor=6b21a8&logo=linkedin)](https://www.linkedin.com/company/soluify)
 
@@ -95,55 +95,22 @@ docker-compose -f docker-compose.local.yml up -d --build
 - Dashboard and API: `http://localhost:4222` (single origin; the Go service serves the embedded frontend and the JSON API)
 - Health: `http://localhost:4222/api/system/health`
 
-> Core Sync and the Go backend (API plus embedded frontend) run in a single container managed by supervisor. There is no Node runtime.
+> A single Go service serves the API, the embedded frontend and the sync engine in one container managed by supervisor. There is no Node or Python runtime.
 
 > Transition release: the compose files also publish `3222` to the same container port so the old `host:3222` browser origin keeps working. It can be removed after clients have moved to 4222.
 
 </details>
 
 <details>
-<summary>🍿 <strong>Option 2: Core-Only Deployment</strong> (Lightweight)</summary>
-
-### **Lightweight Core Sync Engine**
-
-**Minimal setup with just the sync engine**
-
-```bash
-# 1. Clone the repository
-git clone https://github.com/Woahai321/list-sync.git
-cd list-sync
-
-# 2. Copy and configure environment file
-cp .env.example .env
-nano .env  # Add your Overseerr URL, API key, and lists
-
-# 3. Start with the core docker-compose file
-docker-compose -f docker-compose.core.yml up -d
-
-# Done! Sync runs automatically in the background
-```
-
-**Monitoring Core-Only:**
-```bash
-# View logs
-docker-compose -f docker-compose.core.yml logs -f
-
-```
-
-</details>
-
-<details>
-<summary>🍿 <strong>Option 3: Running ListSync Locally (Without Docker)</strong></summary>
+<summary>🍿 <strong>Option 2: Running ListSync locally (Without Docker)</strong></summary>
 
 ### **Prerequisites**
-- Python 3.12+, Node.js 18+, Chrome/Chromium, Git, [Poetry](https://python-poetry.org/)
+- Go 1.27+, Node.js 18+ (only for the frontend dev server), Git
 
 ### **Setup**
 
 ```bash
-# Clone and install dependencies (pyproject.toml is the only dependency manifest)
 git clone https://github.com/Woahai321/list-sync.git && cd list-sync
-poetry install --only main,api
 cd listsync-nuxt && npm install && cd ..
 ```
 
@@ -156,31 +123,24 @@ OVERSEERR_API_KEY=your-api-key-here
 IMDB_LISTS=top
 ```
 
-### **Start All Services**
+### **Start**
 
-Run these commands in **3 separate terminals**:
-
-**Terminal 1 - Core Sync Service:**
-```bash
-python -m list_sync
-```
-
-**Terminal 2 - Go Backend:**
+**Go service (API, sync engine and the embedded production frontend):**
 ```bash
 cd backend && go run ./cmd/listsync
 ```
 
-**Terminal 3 - Nuxt Frontend:**
+**Optional Nuxt dev server (hot reload):**
 ```bash
 cd listsync-nuxt && npm run dev
 ```
 
 **Access (development):**
-- Dev dashboard: `http://localhost:3222` (the Nuxt dev server proxies `/api` to the Go backend)
-- API: `http://localhost:4222` (JSON, served by the Go backend)
+- Production-style UI and API: `http://localhost:4222`
+- Nuxt dev server (proxies `/api` to the Go backend): `http://localhost:3222`
 - Health: `http://localhost:4222/api/system/health`
 
-In production the Go service serves the dashboard and the API together on the single origin `:4222`; Node is not part of the shipped image.
+The shipped image serves the dashboard and the API together on `:4222`; Node is not part of it.
 
 </details>
 
@@ -247,37 +207,28 @@ TMDB_KEY=your_api_key_here
 ```
 </details>
 
-<details>
-<summary>🔑 TVDB API Configuration (Optional)</summary>
-
-### **Setting up TVDB API Access**
-
-ListSync can use the official TVDB API for enhanced data quality. To use TVDB with API access, you need to configure API credentials:
-
-#### **Step 1: Create a TVDB Account**
-1. Go to [https://thetvdb.com/api-information](https://thetvdb.com/api-information)
-2. Click **"Register"** to create an account
-3. Verify your email address
-
-#### **Step 2: Get Your API Key**
-1. Go to [https://thetvdb.com/dashboard/account/apikey](https://thetvdb.com/dashboard/account/apikey)
-2. Click **"Create New API Key"**
-3. Fill in the required fields:
-   - **Application Name**: `ListSync`
-   - **Application Summary**: `Media list synchronization tool`
-4. Click **"Create"**
-
-#### **Step 3: Configure ListSync**
-Add your API key to your `.env` file or via the web dashboard:
-```bash
-# TVDB API Configuration
-TVDB_KEY=your_api_key_here
-```
-</details>
-
 ---
 
 ### 🍿 List Providers
+
+ListSync's Go service supports these providers:
+
+| Provider | Lists |
+|---|---|
+| `imdb` | IMDb charts and lists over HTTP/JSON |
+| `trakt` | Trakt user lists and watchlists |
+| `trakt_special` | Trending / popular / anticipated shortcuts |
+| `anilist` | AniList anime lists |
+| `simkl` | Configured, but list fetching returns empty by design |
+| `stevenlu` | Steven Lu popular movies |
+| `tmdb` | TMDB lists |
+| `collections` | Curated collection catalogue |
+
+> **No browser automation.** Letterboxd, MDBList, TVDB lists and IMDb's
+> browser fallback are **no longer supported**: they require Selenium/Chrome,
+> which ListSync no longer ships. `simkl` list fetching returns empty by design
+> because the Simkl API only exposes authenticated watchlists, not custom
+> public lists.
 
 <details>
 <summary>📋 IMDb</summary>
@@ -345,26 +296,15 @@ These special lists sync a configurable number of items (default: 20, can be set
 <details>
 <summary>📋 TVDB</summary>
 
-#### **Using the Raw URL**:
-1. Navigate to your TVDB list in your browser.
-2. Copy the URL from the address bar. Examples:
-   - `https://www.thetvdb.com/lists/67890`
-3. Paste the URL directly into ListSync.
-
-**Note**: TVDB requires the full URL format.
+TVDB lists are **no longer supported** — they require browser automation, which
+ListSync no longer ships.
 </details>
 
 <details>
 <summary>📋 Letterboxd</summary>
 
-#### **Using the Raw URL**:
-1. Navigate to your Letterboxd list in your browser.  
-2. Copy the URL from the address bar. Examples:
-   - **Custom Lists**: `https://letterboxd.com/username/list/my-list/`  
-   - **User Watchlist**: `https://letterboxd.com/username/watchlist/`
-3. Paste the URL directly into ListSync.
-
-**Note**: Please have patience with this list provider as it relies on web scraping.
+Letterboxd lists are **no longer supported** — they require web scraping/browser
+automation, which ListSync no longer ships.
 </details>
 
 <details>
@@ -396,29 +336,18 @@ These special lists sync a configurable number of items (default: 20, can be set
 <details>
 <summary>📋 MDBList</summary>
 
-#### **Using the Raw URL**:
-1. Navigate to your MDBList list in your browser.
-2. Copy the URL from the address bar. Example:
-   - `https://mdblist.com/lists/username/listname`
-3. Paste the URL directly into ListSync.
-
-#### **Using Username/List Format**:
-1. You can also use the simpler format:
-   - `username/listname`
-2. ListSync will automatically expand this to the full URL.
+MDBList lists are **no longer supported** — they require browser automation,
+which ListSync no longer ships.
 </details>
 
 <details>
 <summary>📋 SIMKL</summary>
 
-**⚠️ SIMKL provider is currently disabled.**
+**SIMKL list fetching returns empty by design.** The Simkl API only supports
+authenticated user watchlists; it does not expose custom public lists. The
+provider is configured but yields no items.
 
-SIMKL API currently only supports authenticated user watchlists and does not support custom public lists. We have been in contact with the developers and the required API endpoint for this tool does not have an ETA.
-
-**Future Plans:**
-SIMKL support may be re-enabled if/when SIMKL API adds support for custom public lists.
-
-**For now, please use Trakt, IMDB, Letterboxd or any other provider for list syncing.**
+**Please use Trakt, IMDb, AniList or another supported provider for list syncing.**
 </details>
 
 <details>
@@ -461,17 +390,11 @@ TZ=America/New_York       # Your timezone (default: GMT)
 
 # API Keys for Enhanced Functionality (Optional)
 TMDB_KEY=...              # TMDB API Key (for better performance)
-TVDB_KEY=...              # TVDB API Key (for enhanced data)
 
 # List Configuration
 IMDB_LISTS=top,boxoffice  # IMDb lists to sync
 TRAKT_LISTS=...           # Trakt lists to sync
-LETTERBOXD_LISTS=...      # Letterboxd lists to sync
 ANILIST_LISTS=...         # AniList anime lists to sync (username or full URL)
-MDBLIST_LISTS=...         # MDBList lists to sync
-# SIMKL_CLIENT_ID=...     # SIMKL API Client ID (DISABLED - see SIMKL section)
-# SIMKL_USER_TOKEN=...    # SIMKL OAuth Token (DISABLED - see SIMKL section)
-TVDB_LISTS=...            # TVDB lists to sync (full URLs)
 TMDB_LISTS=...            # TMDB lists to sync (full URLs)
 STEVENLU_LISTS=stevenlu   # Steven Lu popular movies
 ```
@@ -508,19 +431,7 @@ The **Add List** wizard includes over 50+ curated presets. Just select and sync.
 | **Movies** | [Trending](https://trakt.tv/movies/trending), [Popular](https://trakt.tv/movies/popular), [Anticipated](https://trakt.tv/movies/anticipated), [Most Watched](https://trakt.tv/movies/watched), [Box Office](https://trakt.tv/movies/boxoffice) |
 | **TV Shows** | [Trending](https://trakt.tv/shows/trending), [Popular](https://trakt.tv/shows/popular), [Anticipated](https://trakt.tv/shows/anticipated), [Most Watched](https://trakt.tv/shows/watched) |
 
-#### **4. 🎬 Letterboxd**
-| Category | Presets (Click to Preview) |
-| :--- | :--- |
-| **Top Rated** | [Top 250 Narrative](https://letterboxd.com/dave/list/official-top-250-narrative-feature-films/), [Top 250 Most Fans](https://letterboxd.com/jack/list/official-top-250-films-with-the-most-fans/), [1001 Must See Movies](https://letterboxd.com/peterstanley/list/1001-movies-you-must-see-before-you-die/) |
-| **Curated** | [Movies to Watch Once](https://letterboxd.com/fcbarcelona/list/movies-everyone-should-watch-at-least-once/), [Feel Something](https://letterboxd.com/ellefnning/list/for-when-you-want-to-feel-something/) |
-
-#### **5. 🌐 MDBList**
-| Category | Presets (Click to Preview) |
-| :--- | :--- |
-| **Streaming** | [Netflix Movies](https://mdblist.com/lists/garycrawfordgc/netflix-movies), [Amazon Prime Movies](https://mdblist.com/lists/garycrawfordgc/amazon-prime-movies), [Disney+ Movies](https://mdblist.com/lists/garycrawfordgc/disney-movies), [Netflix Shows](https://mdblist.com/lists/garycrawfordgc/netflix-shows), [HBO Shows](https://mdblist.com/lists/garycrawfordgc/hbo-shows) |
-| **Popular** | [Top Watched This Week](https://mdblist.com/lists/linaspurinis/top-watched-movies-of-the-week) |
-
-#### **6. 🍅 Steven Lu**
+#### **4. 🍅 Steven Lu**
 | Category | Presets (Click to Preview) |
 | :--- | :--- |
 | **Collections** | [All Movies (Unfiltered)](https://movies.stevenlu.com/all-movies.json), [Original Collection](https://movies.stevenlu.com/) |
@@ -528,7 +439,7 @@ The **Add List** wizard includes over 50+ curated presets. Just select and sync.
 | **IMDb** | [Min 5.0](https://movies.stevenlu.com/movies-imdb-min5.json), [Min 6.0](https://movies.stevenlu.com/movies-imdb-min6.json), [Min 7.0](https://movies.stevenlu.com/movies-imdb-min7.json), [Min 8.0](https://movies.stevenlu.com/movies-imdb-min8.json) |
 | **Rotten Tomatoes** | [Min 50](https://movies.stevenlu.com/movies-rottentomatoes-min50.json), [Min 60](https://movies.stevenlu.com/movies-rottentomatoes-min60.json), [Min 70](https://movies.stevenlu.com/movies-rottentomatoes-min70.json), [Min 80](https://movies.stevenlu.com/movies-rottentomatoes-min80.json) |
 
-#### **7. 🎭 TMDB**
+#### **5. 🎭 TMDB**
 | Category | Presets (Click to Preview) |
 | :--- | :--- |
 | **Charts** | [Top 250 IMDB](https://www.themoviedb.org/list/634), [IMDB 50 Most Popular](https://www.themoviedb.org/list/6709), [Top 10 Movies](https://www.themoviedb.org/list/8285446) |
@@ -651,21 +562,12 @@ graph LR
 
     %% Core
     subgraph core["Core System"]
-        B --> C["⚙️ Core Sync Engine\n(Python)"] --> DB[("💾 SQLite DB\n(Lists, History)")]
+        B --> C["⚙️ Sync Engine (Go)\n(in-process)"] --> DB[("💾 SQLite DB\n(Lists, History)")]
     end
 
     %% Providers
     subgraph prov["Data Providers"]
-        C --> P["🍿 Provider System\n(Multiple Sources)"]
-
-        subgraph scrap["Web Scraping (Selenium)"]
-            P --> S["🌐 Selenium\n(Chrome Browser)"]
-            S --> I["🍿 IMDb\n(Charts, Lists)"]
-            S --> L["🍿 Letterboxd\n(Lists)"]
-            S --> M["🍿 MDBList\n(Collections)"]
-            S --> Si["🍿 Simkl\n(Watchlists (OAuth))"]
-            S --> T["🍿 TVDB\n(Favorites, Lists)"]
-        end
+        C --> P["🍿 Provider System\n(HTTP / JSON only)"]
         subgraph api["Direct APIs"]
             P --> Tr["🔗 Trakt API --> 🍿 Trakt\n(Lists, Trending)"]
             P --> Tm["🎭 TMDB API --> 🍿 TMDB\n(Lists, Collections)"]

@@ -4,28 +4,6 @@
 README.md
 *.md
 
-# Python
-__pycache__
-*.pyc
-*.pyo
-*.pyd
-.Python
-env
-pip-log.txt
-pip-delete-this-directory.txt
-.tox
-.coverage
-.coverage.*
-.cache
-nosetests.xml
-coverage.xml
-*.cover
-*.log
-.git
-.mypy_cache
-.pytest_cache
-.hypothesis
-
 # Node.js
 node_modules
 npm-debug.log*
@@ -100,10 +78,10 @@ jspm_packages/
 # Yarn Integrity file
 .yarn-integrity
 
-# dotenv environment variables file 
+# dotenv environment variables file
 .env
 
 # Docker
 Dockerfile*
 docker-compose*
-.dockerignore 
+.dockerignore

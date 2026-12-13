@@ -17,23 +17,14 @@ import (
 	"github.com/martynvdijke/listsync/backend/internal/tmdb"
 )
 
-// Collection browse endpoints. They mirror list_sync/web/routers/collections.py
-// and list_sync/providers/collections.py.
-//
-// Catalogue access: internal/provider parses the JSON into a typed struct that
-// only keeps movieIds/movieRatings and renders sync.Items for one franchise.
-// These routes must return the whole catalogue record verbatim (franchise,
-// totalVotes, movieRatings with every field, collectionId, poster_path, ...),
-// so the API parses the JSON itself and keeps every key. The catalogue lives
-// beside the Python provider; the search order is:
+// Collection browse endpoints. The catalogue ships in the data directory (see
+// Dockerfile), so the search order is:
 //  1. $LISTS_SYNC_COLLECTIONS_FILE (explicit override, used by tests);
 //  2. <data dir>/popular-collections-revised.json;
 //  3. <data dir>/providers/popular-collections-revised.json;
-//  4. list_sync/providers/popular-collections-revised.json (running from repo root);
-//  5. ../list_sync/providers/popular-collections-revised.json (running from backend/).
+//  4. ../data/popular-collections-revised.json (running from backend/).
 //
-// If none exists the catalogue is treated as empty, exactly like Python's
-// _load_collections when the file is missing.
+// If none exists the catalogue is treated as empty.
 
 var (
 	collectionsCatalogueFile = resolveCollectionsCatalogueFile
@@ -50,8 +41,7 @@ func resolveCollectionsCatalogueFile() string {
 	candidates := []string{
 		filepath.Join(dataDir, "popular-collections-revised.json"),
 		filepath.Join(dataDir, "providers", "popular-collections-revised.json"),
-		filepath.Join("list_sync", "providers", "popular-collections-revised.json"),
-		filepath.Join("..", "list_sync", "providers", "popular-collections-revised.json"),
+		filepath.Join("..", "data", "popular-collections-revised.json"),
 	}
 	for _, candidate := range candidates {
 		if info, err := os.Stat(candidate); err == nil && !info.IsDir() {

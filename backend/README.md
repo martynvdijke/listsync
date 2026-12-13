@@ -1,12 +1,12 @@
 # ListSync Go backend
 
-This directory is the first slice of the phased Python-to-Go backend migration.
-It is intentionally a **side-by-side service**, not a replacement yet.
+This directory is the phased Python-to-Go backend migration. In the shipped
+image the Go process now replaces the Python FastAPI API on port 4222; the
+Python core (`list_sync`, with the browser-based providers) still owns syncing.
 
-The Go process reads the existing SQLite database and serves the read endpoints
-the dashboard needs first. Anything it does not implement can be forwarded to
-the existing FastAPI process, which lets the frontend switch over without a
-big-bang rewrite.
+The Go process reads the existing SQLite database and serves the whole API
+surface the Nuxt app calls. An optional fallback to a Python API process remains
+for development, but nothing the frontend uses depends on it any more.
 
 ## What works now
 
@@ -117,7 +117,8 @@ LISTS_SYNC_PORT=4399 \
 go run ./cmd/listsync
 ```
 
-Run it beside the Python API with fallback enabled:
+Run it beside a Python API with fallback enabled (development only; the shipped
+container no longer runs one):
 
 ```bash
 # Python API on 4223, Go API on 4222
@@ -126,9 +127,8 @@ LISTS_SYNC_LEGACY_API_URL=http://127.0.0.1:4223 \
 go run ./cmd/listsync
 ```
 
-The Nuxt proxy already targets `127.0.0.1:4222`, so this is the shape of a
-gradual cutover: point the frontend at Go, let Go serve the migrated endpoints,
-and forward the rest to Python.
+The Nuxt proxy already targets `127.0.0.1:4222`, so in the shipped image it
+reaches the Go backend directly with no frontend change.
 
 ## Environment
 
@@ -144,6 +144,7 @@ and forward the rest to Python.
 | `LISTS_SYNC_DATA_DIR` | unset | Sync request and cancel files; defaults to the database's directory |
 | `LISTS_SYNC_ENGINE_ENABLED` | `false` | Run syncs in the Go process instead of Python; stop the Python core first to avoid double syncs |
 | `LISTS_SYNC_ENCRYPTION_KEY_FILE` | unset | Fernet key file; defaults to `.encryption_key` beside the database |
+| `LISTS_SYNC_COLLECTIONS_FILE` | unset | Collections catalogue; defaults to `popular-collections-revised.json` in the data directory |
 
 Settings secrets are encrypted with Fernet using that key, and the key file is
 created on first run if it is missing.
@@ -171,9 +172,9 @@ list URLs, setup status, bearer auth, CORS, and the Python fallback.
 docker build -t listsync-go:dev backend
 ```
 
-The image is a static, CGO-free Go binary on distroless. It is not wired into
-the main `Dockerfile` or `docker-compose.yml` yet; that happens after the
-remaining API surface is ported.
+That standalone image is a static, CGO-free Go binary on distroless, useful for
+testing the binary alone. The main `Dockerfile` builds the same binary in a
+`go-builder` stage and runs it in place of the Python API process.
 
 ## Migration plan
 
@@ -195,11 +196,12 @@ remaining API surface is ported.
    interval. It stays opt-in because the Python core is still the default sync
    runner and both processes share one database; enable it only after stopping
    the Python core, or every item will be requested twice.
-5. **Frontend cutover**: the Go service now serves the whole API surface the
-   Nuxt app calls, so the remaining work is switching the proxy and retiring the
-   Python fallback.
-6. **Package**: embed the static Nuxt build in the Go binary or serve it from
-   the same process, and retire the Node runtime.
+5. **Frontend cutover** (done): the Go service serves the whole API surface the
+   Nuxt app calls, and the shipped image runs it in place of the Python API.
+   Nitro proxies `/api/**` to Go on 4222; the Python API process is retired.
+6. **Package**: Node/Nuxt is still supervised and serves the browser. Embedding
+   the static Nuxt build in the Go binary (or serving it from the same process),
+   and retiring the Node runtime, remain.
 
 ## Deliberate limitations
 

@@ -8,23 +8,23 @@ services:
     image: ghcr.io/woahai321/list-sync:main
     container_name: listsync-full
     ports:
-      # Frontend (Nuxt 3 Dashboard) 
+      # Frontend (Nuxt 3 Dashboard)
       - "3222:3222"
-      # Backend API (FastAPI)
+      # Backend API (Go)
       - "4222:4222"
     environment:
       # Timezone Configuration (set to Europe/London for BST/GMT, change as needed)
       # Timezone - Supports: IANA names (Europe/Paris), abbreviations (CET), offsets (UTC+1, GMT-5)
       - TZ=${TZ:-UTC}
-      
-      # Overseerr Configuration 
+
+      # Overseerr Configuration
       - OVERSEERR_URL=${OVERSEERR_URL:-}
       - OVERSEERR_API_KEY=${OVERSEERR_API_KEY:-}
       - OVERSEERR_USER_ID=${OVERSEERR_USER_ID:-1}
       - SYNC_INTERVAL=${SYNC_INTERVAL:-24}
       - AUTOMATED_MODE=true
       - OVERSEERR_4K=${OVERSEERR_4K:-false}
-      
+
       # List Configuration (comma-separated)
       - IMDB_LISTS=${IMDB_LISTS:-}
       - TRAKT_LISTS=${TRAKT_LISTS:-}
@@ -34,7 +34,7 @@ services:
       - STEVENLU_LISTS=${STEVENLU_LISTS:-}
       - TRAKT_SPECIAL_LISTS=${TRAKT_SPECIAL_LISTS:-}
       - TRAKT_SPECIAL_ITEMS_LIMIT=${TRAKT_SPECIAL_ITEMS_LIMIT:-}
-      
+
       # Trakt API Configuration
       - TRAKT_CLIENT_ID=${TRAKT_CLIENT_ID:-}
 
@@ -44,6 +44,10 @@ services:
       # Optional shared secret. Nuxt injects it server-side; the browser never sees it.
       - LISTS_SYNC_API_TOKEN=${LISTS_SYNC_API_TOKEN:-}
       - LISTS_SYNC_API_URL=http://127.0.0.1:4222
+      # The Python API process is retired; the Go backend serves /api on 4222.
+      - LISTS_SYNC_LEGACY_API_URL=
+      # Python core still owns syncing; the Go engine must stay off.
+      - LISTS_SYNC_ENGINE_ENABLED=false
 
       # Optional native OIDC login. Nginx Proxy Manager's Authelia
       # forward-auth remains the external gate; these values enable login for
@@ -58,7 +62,7 @@ services:
       - OIDC_ALLOWED_EMAILS=${OIDC_ALLOWED_EMAILS:-}
       - OIDC_SESSION_HOURS=${OIDC_SESSION_HOURS:-8}
       - NUXT_SESSION_PASSWORD=${NUXT_SESSION_PASSWORD:-}
-      
+
       # Docker-specific settings
       - RUNNING_IN_DOCKER=true
       - NO_SANDBOX=1
@@ -70,7 +74,7 @@ services:
       - ./.env:/usr/src/app/.env
       # Optional: Mount logs for debugging
       - ./logs:/var/log/supervisor
-    restart: unless-stopped 
+    restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:4222/api/system/health", "&&", "curl", "-f", "http://localhost:3222"]
       interval: 30s
@@ -79,6 +83,6 @@ services:
       start_period: 60s
     # Note: Complete ListSync application with:
     # - Core sync service (python -m list_sync)
-    # - FastAPI backend (port 4222)
+    # - Go backend (port 4222)
     # - Nuxt 3 frontend (port 3222)
-    # All managed by supervisor for reliability 
+    # All managed by supervisor for reliability

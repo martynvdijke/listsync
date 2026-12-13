@@ -14,7 +14,7 @@
 
 ---
 
-## 🍿 What is ListSync? 
+## 🍿 What is ListSync?
 
 ListSync automatically syncs your watchlists from IMDb, Trakt and many more with Overseerr/Jellyseerr. No more manual adding - just add movies, shows, and anime to your favorite watchlist, and they'll appear in your media server automatically.
 
@@ -92,10 +92,10 @@ docker-compose -f docker-compose.local.yml up -d --build
 
 **Access:**
 - Dashboard: `http://localhost:3222`
-- API Docs: `http://localhost:4222/docs`
+- API: `http://localhost:4222` (JSON, served by the Go backend)
 - Health: `http://localhost:4222/api/system/health`
 
-> All 3 services (Core Sync, FastAPI Backend, Nuxt Frontend) run in a single container managed by supervisor.
+> All 3 services (Core Sync, Go Backend, Nuxt Frontend) run in a single container managed by supervisor.
 
 </details>
 
@@ -163,9 +163,9 @@ Run these commands in **3 separate terminals**:
 python -m list_sync
 ```
 
-**Terminal 2 - FastAPI Backend:**
+**Terminal 2 - Go Backend:**
 ```bash
-python start_api.py
+cd backend && go run ./cmd/listsync
 ```
 
 **Terminal 3 - Nuxt Frontend:**
@@ -175,7 +175,7 @@ cd listsync-nuxt && npm run dev
 
 **Access:**
 - Dashboard: `http://localhost:3222`
-- API Docs: `http://localhost:4222/docs`
+- API: `http://localhost:4222` (JSON, served by the Go backend)
 - Health: `http://localhost:4222/api/system/health`
 
 </details>
@@ -317,7 +317,7 @@ ListSync supports a shortcut format of `list-type:media-type`. Examples:
 - `anticipated:movies` - Most anticipated movies
 
 **Available Types**:
-- **List types**: trending, popular, anticipated, watched, boxoffice, streaming, favorited 
+- **List types**: trending, popular, anticipated, watched, boxoffice, streaming, favorited
 - **Media types**: movies, shows
 
 Note: The boxoffice list type is only available for movies.
@@ -577,7 +577,7 @@ environment:
   - TZ=UTC-8                  # US Pacific Time
   - TZ=UTC+8                  # China/Singapore Time
   - TZ=UTC+5:30               # India Standard Time
-  
+
   # GMT offsets (equivalent to UTC)
   - TZ=GMT+1                  # Central European Time
   - TZ=GMT-5                  # US Eastern Time
@@ -642,7 +642,7 @@ graph LR
 
     %% UI
     subgraph ui["User Interaction"]
-        U["🍿 User Opens Dashboard\n(localhost:3222)"] --> D["🍿 Nuxt Dashboard\n(Port 3222)"] --> B["🔌 FastAPI Backend\n(Port 4222)"]
+        U["🍿 User Opens Dashboard\n(localhost:3222)"] --> D["🍿 Nuxt Dashboard\n(Port 3222)"] --> B["🔌 Go Backend\n(Port 4222)"]
     end
 
     %% Core
@@ -653,7 +653,7 @@ graph LR
     %% Providers
     subgraph prov["Data Providers"]
         C --> P["🍿 Provider System\n(Multiple Sources)"]
-        
+
         subgraph scrap["Web Scraping (Selenium)"]
             P --> S["🌐 Selenium\n(Chrome Browser)"]
             S --> I["🍿 IMDb\n(Charts, Lists)"]
@@ -788,4 +788,3 @@ For important legal information about using ListSync, please refer to our [Legal
    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=Woahai321/list-sync&type=Date" />
  </picture>
 </a>
-

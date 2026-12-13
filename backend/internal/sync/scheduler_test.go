@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/martynvdijke/listsync/backend/internal/seerr"
 )
 
 func schedulerHarness(t *testing.T) (*fakeSessionStore, *fakeFetch, *Sessions, *Scheduler, string) {
@@ -231,6 +233,67 @@ func TestTriggerSingleWritesAndRunsRequest(t *testing.T) {
 	}
 	if entries, _ := os.ReadDir(filepath.Join(dir, "sync_requests")); len(entries) != 0 {
 		t.Fatalf("request file not removed: %v", entries)
+	}
+}
+
+// runOptionsHarness builds a scheduler whose processor records Seerr TV
+// requests, so a test can observe the RunOptions that reached the session.
+func runOptionsHarness(t *testing.T, run RunOptions) (*fakeSessionStore, *fakeFetch, *fakeMedia, *Scheduler, string) {
+	t.Helper()
+	dir := t.TempDir()
+	st := newFakeSessionStore()
+	fetch := newFakeFetch()
+	media := &fakeMedia{
+		byIDFn: func(context.Context, int, string) (*seerr.MediaMatch, error) {
+			return match(10, "tv"), nil
+		},
+	}
+	sessions := NewSessions(st, newProcessor(media, &fakeMetadata{}, newFakeStore()), fetch.fetch, NoopNotifier{}, testLogger())
+	sessions.heartbeatInterval = time.Hour
+	scheduler := NewScheduler(sessions, st, SchedulerOptions{
+		Interval:   time.Hour,
+		DataDir:    dir,
+		Logger:     testLogger(),
+		RunOptions: run,
+	})
+	return st, fetch, media, scheduler, dir
+}
+
+func tvItemWithID(title string) Item {
+	return Item{Title: title, MediaType: "tv", TMDBID: strPtr("10")}
+}
+
+func TestSchedulerRunOptionsReachFullSync(t *testing.T) {
+	_, fetch, media, scheduler, _ := runOptionsHarness(t, RunOptions{Is4K: true, DefaultUserID: "7"})
+	fetch.items["imdb:a"] = []Item{tvItemWithID("A")}
+	scheduler.sessions.SetListSource(fakeListSource{lists: []ListRef{{ListType: "imdb", ListID: "a"}}})
+
+	if err := scheduler.runOnce(context.Background(), true); err != nil {
+		t.Fatalf("runOnce: %v", err)
+	}
+	if len(media.tvCalls) != 1 {
+		t.Fatalf("tv calls = %+v, want one request", media.tvCalls)
+	}
+	if got := media.tvCalls[0]; !got.Is4K || got.UserID != "7" {
+		t.Fatalf("request = %+v, want Is4K=true UserID=7 from SchedulerOptions.RunOptions", got)
+	}
+}
+
+func TestSchedulerRunOptionsReachQueuedSingleSync(t *testing.T) {
+	_, fetch, media, scheduler, dir := runOptionsHarness(t, RunOptions{Is4K: true, DefaultUserID: "7"})
+	fetch.items["imdb:a"] = []Item{tvItemWithID("A")}
+
+	request := filepath.Join(dir, "sync_requests", "single_sync_20240101_000001_aaaaaaaa.json")
+	writeJSONFile(t, request, map[string]any{"list_type": "imdb", "list_id": "a"})
+
+	if err := scheduler.runOnce(context.Background(), false); err != nil {
+		t.Fatalf("runOnce: %v", err)
+	}
+	if len(media.tvCalls) != 1 {
+		t.Fatalf("tv calls = %+v, want one request", media.tvCalls)
+	}
+	if got := media.tvCalls[0]; !got.Is4K || got.UserID != "7" {
+		t.Fatalf("request = %+v, want Is4K=true UserID=7 from SchedulerOptions.RunOptions", got)
 	}
 }
 

@@ -222,7 +222,12 @@ func (s *Sessions) runFull(ctx context.Context, sessionID string, syncID int64, 
 
 // runSingle is the body of SyncSingleList.
 func (s *Sessions) runSingle(ctx context.Context, sessionID string, syncID int64, list ListRef, opts RunOptions, results *Results) error {
-	requester := "1"
+	// A list's own requester wins; otherwise the run's default (the engine
+	// passes overseerr_user_id here) and finally Python's "1".
+	requester := strings.TrimSpace(opts.DefaultUserID)
+	if requester == "" {
+		requester = "1"
+	}
 	userID, err := s.st.GetListUserID(ctx, list.ListType, list.ListID)
 	if err != nil {
 		s.logger.Warn("load list requester", "list", listKey(list), "error", err)

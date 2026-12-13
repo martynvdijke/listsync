@@ -119,6 +119,7 @@ and forward the rest to Python.
 | `CORS_ALLOWED_ORIGINS` | unset | Comma-separated opt-in browser origins |
 | `LISTS_SYNC_LEGACY_API_URL` | unset | FastAPI base URL for unimplemented routes |
 | `LISTS_SYNC_DATA_DIR` | unset | Sync request and cancel files; defaults to the database's directory |
+| `LISTS_SYNC_ENGINE_ENABLED` | `false` | Run syncs in the Go process instead of Python; stop the Python core first to avoid double syncs |
 | `LISTS_SYNC_ENCRYPTION_KEY_FILE` | unset | Fernet key file; defaults to `.encryption_key` beside the database |
 
 Settings secrets are encrypted with Fernet using that key, and the key file is
@@ -164,6 +165,13 @@ remaining API surface is ported.
    `internal/provider`. Browser-based providers (letterboxd, mdblist, the
    TMDB/TVDB scraping, and IMDb's Selenium fallback) are the remaining gap and
    stay in Python until a Go browser path survives IMDb's AWS WAF reliably.
+
+   The Go binary can now run the sync engine itself: with
+   `LISTS_SYNC_ENGINE_ENABLED=true` it wires the provider registry, Seerr and
+   TMDB clients, sessions and scheduler in-process and syncs on the configured
+   interval. It stays opt-in because the Python core is still the default sync
+   runner and both processes share one database; enable it only after stopping
+   the Python core, or every item will be requested twice.
 5. **Frontend cutover**: switch the Nuxt proxy to the Go service, leave the
    Python API behind the fallback URL, then remove routes one by one.
 6. **Package**: embed the static Nuxt build in the Go binary or serve it from
@@ -172,10 +180,10 @@ remaining API surface is ported.
 ## Deliberate limitations
 
 - No schema creation or migrations. The Python service still owns the schema.
-- Writes exist, but syncing is still delegated: this service writes the same
-  request files and sends the same signals the Python sync loop already
-  watches, so a Python core process must be running and the sync engine itself
-  has not moved.
+- Writes exist, and the Go process can run full and single-list syncs itself
+  when `LISTS_SYNC_ENGINE_ENABLED=true`. That stays opt-in: the Python core is
+  still the default sync runner, and both processes share the database, so they
+  must not sync at the same time.
 - No IMDb scraping in Go. That is the highest-risk part and stays in Python for
   now.
 - The legacy proxy is a migration tool, not a long-term architecture.

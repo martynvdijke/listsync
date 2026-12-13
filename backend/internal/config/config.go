@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +25,16 @@ type Config struct {
 	AllowedOrigins  []string
 	LegacyAPIURL    string
 	ShutdownTimeout time.Duration
+
+	// EngineEnabled turns on the in-process sync engine. It defaults to false
+	// because a Python core may still be running the same syncs against the
+	// same database; enabling it requires stopping that process first.
+	EngineEnabled bool
+
+	// DataDir holds sync request/cancel files and the image cache. It follows
+	// the same precedence internal/api and internal/sync already use:
+	// LISTS_SYNC_DATA_DIR, then the directory of LISTS_SYNC_DB, then "data".
+	DataDir string
 }
 
 // Addr returns the host:port the HTTP server should bind.
@@ -41,7 +52,10 @@ func Load() (Config, error) {
 		AllowedOrigins:  splitList(os.Getenv("CORS_ALLOWED_ORIGINS")),
 		LegacyAPIURL:    strings.TrimRight(strings.TrimSpace(os.Getenv("LISTS_SYNC_LEGACY_API_URL")), "/"),
 		ShutdownTimeout: 10 * time.Second,
+		EngineEnabled:   envBool("LISTS_SYNC_ENGINE_ENABLED"),
 	}
+
+	cfg.DataDir = resolveDataDir(cfg.DatabasePath)
 
 	rawPort := envOr("LISTS_SYNC_PORT", "4222")
 	port, err := strconv.Atoi(rawPort)
@@ -69,6 +83,27 @@ func envOr(key, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+// envBool applies the boolean convention already used for settings values in
+// internal/settings (whose truthy helper is unexported): "true", "1" and "yes",
+// case-insensitive, are true; everything else, including unset, is false.
+func envBool(key string) bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
+	case "true", "1", "yes":
+		return true
+	}
+	return false
+}
+
+// resolveDataDir is the precedence internal/api's sync-control helpers and
+// internal/sync's scheduler apply: an explicit LISTS_SYNC_DATA_DIR wins, then
+// the database's own directory (so the files always sit beside the DB).
+func resolveDataDir(databasePath string) string {
+	if dir := strings.TrimSpace(os.Getenv("LISTS_SYNC_DATA_DIR")); dir != "" {
+		return dir
+	}
+	return filepath.Dir(databasePath)
 }
 
 func splitList(value string) []string {

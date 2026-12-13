@@ -57,6 +57,25 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	// The sync engine is opt-in. It shares the signal context, so SIGINT/SIGTERM
+	// stops it and the HTTP server together; a fatal engine error is logged but
+	// never takes the API down.
+	engine, _ := maybeStartEngine(ctx, cfg, db, logger)
+	var engineDone chan struct{}
+	if engine != nil {
+		engineDone = make(chan struct{})
+		go func() {
+			defer close(engineDone)
+			logger.Info("sync engine running",
+				"interval", engine.Interval,
+				"data_dir", cfg.DataDir,
+			)
+			if err := engine.Run(ctx); err != nil && ctx.Err() == nil {
+				logger.Error("sync engine stopped unexpectedly; API continues without it", "error", err)
+			}
+		}()
+	}
+
 	go func() {
 		logger.Info("ListSync Go API listening",
 			"addr", cfg.Addr(),
@@ -74,8 +93,15 @@ func main() {
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 	defer cancel()
-	if err := server.Shutdown(shutdownCtx); err != nil {
-		logger.Error("graceful shutdown failed", "error", err)
+	shutdownErr := server.Shutdown(shutdownCtx)
+	// Join the engine before returning: Run observes the cancelled context and
+	// exits after its current item. This also runs before the failure exit so no
+	// goroutine is left behind.
+	if engineDone != nil {
+		<-engineDone
+	}
+	if shutdownErr != nil {
+		logger.Error("graceful shutdown failed", "error", shutdownErr)
 		os.Exit(1)
 	}
 }

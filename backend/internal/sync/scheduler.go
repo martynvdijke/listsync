@@ -35,6 +35,12 @@ type SchedulerOptions struct {
 	DataDir       string                                           // sync_requests/ and cancel_requests.json
 	FreshInterval func(ctx context.Context) (time.Duration, error) // re-read each loop, optional
 	Logger        *slog.Logger
+
+	// RunOptions are applied to every run the scheduler starts: the timed and
+	// triggered full syncs, and the single-list syncs queued through request
+	// files. Is4K and DefaultUserID therefore come from one place instead of
+	// defaulting per run.
+	RunOptions RunOptions
 }
 
 // Scheduler runs full syncs on a timer or trigger and processes queued
@@ -174,7 +180,7 @@ func (s *Scheduler) runOnce(ctx context.Context, forceFull bool) error {
 					return ctx.Err()
 				}
 				s.logger.Debug("processing queued single list sync", "list", listKey(request.list))
-				if _, err := s.sessions.SyncSingleList(ctx, request.list, RunOptions{}); err != nil {
+				if _, err := s.sessions.SyncSingleList(ctx, request.list, s.opts.RunOptions); err != nil {
 					s.logger.Error("queued single list sync failed", "list", listKey(request.list), "error", err)
 				}
 				s.removeRequest(request.file)
@@ -183,7 +189,7 @@ func (s *Scheduler) runOnce(ctx context.Context, forceFull bool) error {
 		}
 	}
 
-	_, err := s.sessions.RunSync(ctx, RunOptions{})
+	_, err := s.sessions.RunSync(ctx, s.opts.RunOptions)
 	return err
 }
 

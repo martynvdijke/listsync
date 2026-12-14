@@ -1,3 +1,10 @@
+# [2.2.0](https://github.com/martynvdijke/listsync/compare/v2.1.0...v2.2.0) (2026-12-14)
+
+
+### Features
+
+* **store:** upgrade older databases on startup ([eee2c3d](https://github.com/martynvdijke/listsync/commit/eee2c3d093bd4736bb1ffbfa5bc41d2c24de56b5))
+
 # [2.1.0](https://github.com/martynvdijke/listsync/compare/v2.0.3...v2.1.0) (2026-12-14)
 
 

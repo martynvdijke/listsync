@@ -1,3 +1,10 @@
+## [2.2.3](https://github.com/martynvdijke/listsync/compare/v2.2.2...v2.2.3) (2026-12-14)
+
+
+### Bug Fixes
+
+* **lists:** import configured lists on every start ([598c744](https://github.com/martynvdijke/listsync/commit/598c74454b9de62884a120d5862ac92b964759b2))
+
 ## [2.2.2](https://github.com/martynvdijke/listsync/compare/v2.2.1...v2.2.2) (2026-12-14)
 
 

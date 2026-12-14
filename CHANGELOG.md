@@ -1,3 +1,10 @@
+## [2.2.2](https://github.com/martynvdijke/listsync/compare/v2.2.1...v2.2.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **trmnl:** portrait status size / half_horizontal title and meta ([244d9ce](https://github.com/martynvdijke/listsync/commit/244d9ce8ea6271f7363e15603701d96acab9734c))
+
 ## [2.2.1](https://github.com/martynvdijke/listsync/compare/v2.2.0...v2.2.1) (2026-12-14)
 
 

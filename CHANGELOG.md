@@ -1,3 +1,10 @@
+# [2.1.0](https://github.com/martynvdijke/listsync/compare/v2.0.3...v2.1.0) (2026-12-14)
+
+
+### Features
+
+* **imdb:** add opt-in browser fallback for WAF challenges ([355cbe8](https://github.com/martynvdijke/listsync/commit/355cbe8d78f31ea9e0741c15fb346302957c0fd1))
+
 ## [2.0.3](https://github.com/martynvdijke/listsync/compare/v2.0.2...v2.0.3) (2026-12-14)
 
 

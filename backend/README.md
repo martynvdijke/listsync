@@ -277,6 +277,27 @@ The Go service is the only runtime:
 6. **Lists import**: on a database whose `lists` table is empty, startup imports
    the `*_LISTS` settings once (`internal/listsimport`).
 
+## Upgrading from a Python-era install
+
+- **Database**: the file is upgraded in place the first time the Go service
+  opens it. Missing tables, indexes and columns are added (`ALTER TABLE ... ADD
+  COLUMN` with the same types/defaults as the current schema); existing rows are
+  never rewritten. Python's data-rewriting migrations (`remove_simkl_column`,
+  the source-list backfill and the BLOB image migration) are deliberately not
+  run, and no NULL backfill is invented.
+- **`.env`**: the shipped compose files still pass `.env` values into the
+  container exactly as before, with no migration. The Go process itself does not
+  parse `.env` files, so a bare `go run`/binary outside Docker needs those
+  variables exported (or `docker run --env-file`).
+- **Explicit migration**: `POST /api/setup/migrate-from-env` copies the current
+  environment into `app_settings`, encrypting sensitive keys and marking setup
+  complete. Useful before removing the variables.
+- **List import**: the `*_LISTS` settings become `lists` rows once, only while
+  the table is empty. Rows the user deleted are never resurrected.
+- **Providers**: Python-only providers and their list settings are gone —
+  Letterboxd, MDBList and TVDB lists are not fetched. IMDb, Trakt, AniList,
+  Simkl (empty watchlist behaviour), StevenLu, TMDB and collections remain.
+
 ## Deliberate limitations
 
 - The store owns schema creation and applies it idempotently on open. It does

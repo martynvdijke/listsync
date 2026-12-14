@@ -191,7 +191,24 @@ func (s *Store) ensureSchema(ctx context.Context) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	// Pass 1: create missing tables. Pass 2: add columns a table from an older
+	// release is missing. Pass 3: indexes and seed rows, which may name those
+	// columns, so they must run after the upgrade.
 	for _, statement := range schemaStatements {
+		if !isCreateTable(statement) {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, statement); err != nil {
+			return fmt.Errorf("apply schema statement %q: %w", firstLine(statement), err)
+		}
+	}
+	if err := upgradeSchemaColumns(ctx, tx); err != nil {
+		return fmt.Errorf("upgrade schema columns: %w", err)
+	}
+	for _, statement := range schemaStatements {
+		if isCreateTable(statement) {
+			continue
+		}
 		if _, err := tx.ExecContext(ctx, statement); err != nil {
 			return fmt.Errorf("apply schema statement %q: %w", firstLine(statement), err)
 		}

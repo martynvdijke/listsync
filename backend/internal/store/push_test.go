@@ -201,3 +201,31 @@ func TestUnregisterFCMToken(t *testing.T) {
 		t.Fatalf("repeat removed = %d, want 0", removed)
 	}
 }
+
+func TestListFCMTokens(t *testing.T) {
+	st := openPushStore(t, createPushTestDB(t))
+	ctx := context.Background()
+
+	if _, err := st.db.ExecContext(ctx, `
+		INSERT INTO fcm_tokens (token, user_email, last_seen) VALUES
+			('old', 'one@example.test', '2024-01-01 00:00:00'),
+			('newest', 'two@example.test', '2024-01-03 00:00:00'),
+			('middle', '', '2024-01-02 00:00:00');
+	`); err != nil {
+		t.Fatalf("seed tokens: %v", err)
+	}
+
+	tokens, err := st.ListFCMTokens(ctx)
+	if err != nil {
+		t.Fatalf("ListFCMTokens() error = %v", err)
+	}
+	want := []string{"newest", "middle", "old"}
+	if len(tokens) != len(want) {
+		t.Fatalf("tokens = %#v, want %#v", tokens, want)
+	}
+	for i := range want {
+		if tokens[i] != want[i] {
+			t.Fatalf("tokens = %#v, want %#v", tokens, want)
+		}
+	}
+}

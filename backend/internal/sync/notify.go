@@ -9,8 +9,11 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/martynvdijke/listsync/backend/internal/fcm"
 )
 
 // Notifier receives a finished sync's results.
@@ -102,6 +105,128 @@ func NewGotifyFromSettings(get func(key string) string) *GotifyNotifier {
 	}
 	return &GotifyNotifier{URL: gotifyURL, Token: token}
 }
+
+// FCMTokenStore is the store surface the FCM notifier needs: list all
+// registered browser tokens for a run, and delete tokens FCM reports stale.
+type FCMTokenStore interface {
+	ListFCMTokens(ctx context.Context) ([]string, error)
+	UnregisterFCMToken(ctx context.Context, token, userEmail string) (int, error)
+}
+
+// FCMNotifier sends a browser web-push notification to every registered FCM
+// token when a sync completes. Every failure is logged and swallowed.
+type FCMNotifier struct {
+	store  FCMTokenStore
+	sender *fcm.Sender
+	logger *slog.Logger
+}
+
+// NewFCMNotifier builds an FCM notifier around an existing sender.
+func NewFCMNotifier(store FCMTokenStore, sender *fcm.Sender, logger *slog.Logger) *FCMNotifier {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return &FCMNotifier{store: store, sender: sender, logger: logger}
+}
+
+// NewFCMNotifierFromEnv returns nil unless FCM_ENABLED is true and a readable
+// service-account file is configured (FCM_SERVICE_ACCOUNT_FILE, falling back
+// to GOOGLE_APPLICATION_CREDENTIALS). The getter mirrors engineGetenv in tests;
+// nil falls back to os.Getenv.
+func NewFCMNotifierFromEnv(store FCMTokenStore, getenv func(string) string, logger *slog.Logger) *FCMNotifier {
+	if store == nil || !fcm.ConfiguredFrom(getenv) {
+		return nil
+	}
+	if logger == nil {
+		logger = slog.Default()
+	}
+	sender := &fcm.Sender{
+		ServiceAccountFile: fcm.ServiceAccountFileFrom(getenv),
+		ProjectID:          fcm.ProjectIDFrom(getenv),
+		WebLink:            fcm.WebLinkFrom(getenv),
+		Logger:             logger,
+	}
+	return NewFCMNotifier(store, sender, logger)
+}
+
+// SyncComplete fetches the registered tokens for this run and sends the
+// summary to each. It never returns an error and never panics on failures.
+func (n *FCMNotifier) SyncComplete(ctx context.Context, single bool, results *Results) {
+	if n == nil || n.store == nil || n.sender == nil {
+		return
+	}
+	logger := n.logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+
+	tokens, err := n.store.ListFCMTokens(ctx)
+	if err != nil {
+		logger.Error("list FCM tokens for notification", "error", err)
+		return
+	}
+	if len(tokens) == 0 {
+		return
+	}
+
+	title := fcm.TitleFull
+	if single {
+		title = fcm.TitleSingle
+	}
+	message := fcm.Message{
+		Title: title,
+		Body:  resultsMessage(results),
+		Data: map[string]string{
+			"type":   "sync_complete",
+			"single": strconv.FormatBool(single),
+		},
+	}
+	result, err := n.sender.Send(ctx, tokens, message)
+	if err != nil {
+		logger.Error("send FCM sync notification", "error", err)
+		return
+	}
+	for _, token := range result.StaleTokens {
+		if _, removeErr := n.store.UnregisterFCMToken(ctx, token, ""); removeErr != nil {
+			logger.Error("remove stale FCM token", "error", removeErr)
+		}
+	}
+	if result.Failed > 0 {
+		logger.Warn("FCM sync notification failures", "sent", result.Sent, "failed", result.Failed)
+	}
+}
+
+// MultiNotifier fans notifications out to every configured notifier, so Gotify
+// and FCM can both be active at once.
+type MultiNotifier struct {
+	notifiers []Notifier
+}
+
+// NewMultiNotifier composes notifiers, dropping nil entries.
+func NewMultiNotifier(notifiers ...Notifier) *MultiNotifier {
+	kept := make([]Notifier, 0, len(notifiers))
+	for _, notifier := range notifiers {
+		if notifier != nil {
+			kept = append(kept, notifier)
+		}
+	}
+	return &MultiNotifier{notifiers: kept}
+}
+
+// SyncComplete calls every child notifier in order.
+func (m *MultiNotifier) SyncComplete(ctx context.Context, single bool, results *Results) {
+	if m == nil {
+		return
+	}
+	for _, notifier := range m.notifiers {
+		if notifier != nil {
+			notifier.SyncComplete(ctx, single, results)
+		}
+	}
+}
+
+// compile-time guard: FCM notifier satisfies Notifier.
+var _ Notifier = (*FCMNotifier)(nil)
 
 // resultsMessage renders the counters into the notification body.
 func resultsMessage(results *Results) string {

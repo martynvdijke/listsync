@@ -420,3 +420,46 @@ func TestPushTestBadServiceAccount(t *testing.T) {
 		t.Fatalf("status = %d, body = %#v", status, body)
 	}
 }
+
+func TestPushTestInvalidArgumentPrunesOnlyRegistrationToken(t *testing.T) {
+	cases := []struct {
+		name       string
+		body       string
+		wantPruned bool
+	}{
+		{
+			name:       "generic invalid argument keeps token",
+			body:       `{"error":{"status":"INVALID_ARGUMENT","message":"Invalid JSON payload received"}}`,
+			wantPruned: false,
+		},
+		{
+			name:       "invalid registration token prunes",
+			body:       `{"error":{"status":"INVALID_ARGUMENT","message":"The registration token is not a valid FCM registration token"}}`,
+			wantPruned: true,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, _, key := newPushTestServer(t, http.StatusOK, http.StatusBadRequest, tc.body)
+			defer srv.Close()
+			withPushGlobals(t, srv, []string{"tok-1"})
+			t.Setenv("FCM_ENABLED", "true")
+			t.Setenv("FCM_SERVICE_ACCOUNT_FILE", writeServiceAccount(t, key, ""))
+
+			st := &pushRouteStore{}
+			status, _ := runPushTest(t, st)
+			if status != http.StatusBadGateway {
+				t.Fatalf("status = %d", status)
+			}
+			st.mu.Lock()
+			defer st.mu.Unlock()
+			if tc.wantPruned {
+				if len(st.unregistered) != 1 || st.unregistered[0] != "tok-1" {
+					t.Errorf("unregistered = %#v, want [tok-1]", st.unregistered)
+				}
+			} else if len(st.unregistered) != 0 {
+				t.Errorf("unregistered = %#v, want none", st.unregistered)
+			}
+		})
+	}
+}

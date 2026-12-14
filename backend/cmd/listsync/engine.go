@@ -47,6 +47,8 @@ type engineStore interface {
 	settings.Store
 	Lists(ctx context.Context) ([]store.List, error)
 	SyncInterval(ctx context.Context) (float64, error)
+	ListFCMTokens(ctx context.Context) ([]string, error)
+	UnregisterFCMToken(ctx context.Context, token, userEmail string) (int, error)
 }
 
 // intervalStore is the narrow dependency for interval resolution.
@@ -155,8 +157,19 @@ func buildEngine(ctx context.Context, cfg config.Config, st engineStore, logger 
 	})
 
 	notifier := sync.Notifier(sync.NoopNotifier{})
+	notifiers := make([]sync.Notifier, 0, 2)
 	if gotify := sync.NewGotifyFromSettings(engineGotifySettings(values)); gotify != nil {
-		notifier = gotify
+		notifiers = append(notifiers, gotify)
+	}
+	if fcmNotifier := sync.NewFCMNotifierFromEnv(st, engineGetenv, logger); fcmNotifier != nil {
+		notifiers = append(notifiers, fcmNotifier)
+	}
+	switch len(notifiers) {
+	case 0:
+	case 1:
+		notifier = notifiers[0]
+	default:
+		notifier = sync.NewMultiNotifier(notifiers...)
 	}
 
 	processor := sync.NewProcessor(media, metadata, st, logger)

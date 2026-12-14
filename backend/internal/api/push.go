@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/martynvdijke/listsync/backend/internal/fcm"
 	"github.com/martynvdijke/listsync/backend/internal/store"
 )
 
@@ -106,49 +107,16 @@ func truthyEnvironment(name string) bool {
 }
 
 // pushServiceAccountFile is fcm._service_account_file().
-func pushServiceAccountFile() string {
-	if value := strings.TrimSpace(os.Getenv("FCM_SERVICE_ACCOUNT_FILE")); value != "" {
-		return value
-	}
-	return strings.TrimSpace(os.Getenv("GOOGLE_APPLICATION_CREDENTIALS"))
-}
+func pushServiceAccountFile() string { return fcm.ServiceAccountFile() }
 
-func pushEnabled() bool {
-	return truthyEnvironment("FCM_ENABLED")
-}
+func pushEnabled() bool { return fcm.Enabled() }
 
-func pushConfigured() bool {
-	if !pushEnabled() {
-		return false
-	}
-	path := pushServiceAccountFile()
-	if path == "" {
-		return false
-	}
-	info, err := os.Stat(path)
-	return err == nil && !info.IsDir()
-}
+func pushConfigured() bool { return fcm.Configured() }
 
 // pushConfigurationError mirrors fcm.configuration_error, returning nil when push
 // is ready. The Firebase lazy-init error is not reproduced: the Go service never
 // initialises the Admin SDK.
-func pushConfigurationError() *string {
-	message := ""
-	switch {
-	case !pushEnabled():
-		message = "Push notifications are disabled (set FCM_ENABLED=true)."
-	case pushServiceAccountFile() == "":
-		message = "FCM_SERVICE_ACCOUNT_FILE is not set."
-	default:
-		if info, err := os.Stat(pushServiceAccountFile()); err != nil || info.IsDir() {
-			message = "The configured service-account file does not exist."
-		}
-	}
-	if message == "" {
-		return nil
-	}
-	return &message
-}
+func pushConfigurationError() *string { return fcm.ConfigurationError() }
 
 // handlePushStatus serves GET /api/notifications/push/status.
 func (s *server) handlePushStatus(w http.ResponseWriter, r *http.Request) {

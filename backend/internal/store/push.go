@@ -86,3 +86,26 @@ func (s *Store) FCMTokenCounts(ctx context.Context, userEmail string) (FCMTokenC
 	}
 	return counts, nil
 }
+
+// ListFCMTokens returns every registered push token, newest first. It is used
+// by the sync engine to fan a completion notification out to all browsers.
+func (s *Store) ListFCMTokens(ctx context.Context) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT token FROM fcm_tokens ORDER BY last_seen DESC")
+	if err != nil {
+		return nil, fmt.Errorf("list fcm tokens: %w", err)
+	}
+	defer rows.Close()
+
+	tokens := make([]string, 0)
+	for rows.Next() {
+		var token string
+		if err := rows.Scan(&token); err != nil {
+			return nil, fmt.Errorf("scan fcm token: %w", err)
+		}
+		tokens = append(tokens, token)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate fcm tokens: %w", err)
+	}
+	return tokens, nil
+}

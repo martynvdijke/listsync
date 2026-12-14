@@ -25,6 +25,7 @@ type fakeEngineStore struct {
 	lists       []store.List
 	interval    float64
 	intervalErr error
+	fcmTokens   []string
 
 	allSettingsCalls int
 }
@@ -67,6 +68,12 @@ func (f *fakeEngineStore) Lists(context.Context) ([]store.List, error) {
 }
 func (f *fakeEngineStore) SyncInterval(context.Context) (float64, error) {
 	return f.interval, f.intervalErr
+}
+func (f *fakeEngineStore) ListFCMTokens(context.Context) ([]string, error) {
+	return f.fcmTokens, nil
+}
+func (f *fakeEngineStore) UnregisterFCMToken(context.Context, string, string) (int, error) {
+	return 0, nil
 }
 
 // withEngineEnv replaces the engine's environment access for one test.

@@ -22,6 +22,33 @@ type writeTestStore struct {
 	interval    float64
 	intervalSet bool
 	intervalErr error
+
+	lists       []store.List
+	listsErr    error
+	savedList   []store.SaveListParams
+	saveListErr error
+	updates     [][3]string
+	updateErr   error
+}
+
+func (s *writeTestStore) Lists(context.Context) ([]store.List, error) {
+	return s.lists, s.listsErr
+}
+
+func (s *writeTestStore) SaveList(_ context.Context, p store.SaveListParams) error {
+	if s.saveListErr != nil {
+		return s.saveListErr
+	}
+	s.savedList = append(s.savedList, p)
+	return nil
+}
+
+func (s *writeTestStore) UpdateListUser(_ context.Context, listType, listID, userID string) (bool, error) {
+	if s.updateErr != nil {
+		return false, s.updateErr
+	}
+	s.updates = append(s.updates, [3]string{listType, listID, userID})
+	return true, nil
 }
 
 func (s *writeTestStore) SaveSetting(_ context.Context, p store.SaveSettingParams) error {
@@ -228,5 +255,34 @@ func TestSettingsWriteInvalidBody(t *testing.T) {
 	}
 	if body := seerrDecode(t, recorder); body["detail"] == nil {
 		t.Fatalf("no detail in %#v", body)
+	}
+}
+
+func TestSettingsWriteImportsConfiguredLists(t *testing.T) {
+	t.Setenv("IMDB_LISTS", "ls123")
+	fake := &writeTestStore{}
+	handler := settingsWriteHandler(t, fake, testCipher(t))
+
+	recorder := settingsWritePost(t, handler, `{"imdb_lists": "ls123"}`)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	if len(fake.savedList) != 1 {
+		t.Fatalf("saved lists = %#v, want one imported imdb list", fake.savedList)
+	}
+	row := fake.savedList[0]
+	if row.ListType != "imdb" || row.ListID != "ls123" || row.ListURL != "https://www.imdb.com/list/ls123" {
+		t.Fatalf("imported row = %#v", row)
+	}
+}
+
+func TestSettingsWriteImportFailureDoesNotFailSave(t *testing.T) {
+	t.Setenv("IMDB_LISTS", "ls123")
+	fake := &writeTestStore{listsErr: fmt.Errorf("db down")}
+	handler := settingsWriteHandler(t, fake, testCipher(t))
+
+	recorder := settingsWritePost(t, handler, `{"imdb_lists": "ls123"}`)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
 	}
 }

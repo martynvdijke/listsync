@@ -584,13 +584,15 @@ func (s *server) handleSetupStep3(w http.ResponseWriter, r *http.Request) {
 
 // handleSetupComplete ports POST /api/setup/complete.
 //
-// Python also calls load_env_lists() to seed lists from environment variables;
-// that import is not part of this port, so only the completion flag is written.
+// Like Python's load_env_lists(), completing setup also reconciles the
+// configured *_LISTS settings into the lists table. The import is best-effort:
+// an error is logged and the request still succeeds.
 func (s *server) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.MarkSetupComplete(r.Context()); err != nil {
 		s.internalError(w, r, "complete setup", err)
 		return
 	}
+	s.importConfiguredLists(r.Context())
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"message": "Setup completed successfully. ListSync is ready to sync!",

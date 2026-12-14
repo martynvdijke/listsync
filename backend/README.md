@@ -128,8 +128,13 @@ LISTS_SYNC_PORT=4399 \
 go run ./cmd/listsync
 ```
 
-On a database whose `lists` table is empty, startup also imports the
-`*_LISTS` settings into it once; a table with rows is left alone.
+Startup reconciles the `*_LISTS` settings into the `lists` table on every run,
+additively: configured entries missing from the database are inserted, existing
+rows keep their URL, item count, last sync and user (an explicit `::<user>`
+suffix updates only the user). The settings are the source of truth, so a list
+deleted in the UI while it is still configured is re-added on the next start.
+The same import runs after `POST /api/settings/config` changes a `*_LISTS`
+setting and when setup is completed, so newly added lists appear immediately.
 
 ### Log file
 
@@ -274,8 +279,9 @@ The Go service is the only runtime:
 5. **Sync**: `internal/sync` runs the scheduler and the provider registry. The
    engine is on by default; `LISTS_SYNC_ENGINE_ENABLED=false` makes the API
    read-only.
-6. **Lists import**: on a database whose `lists` table is empty, startup imports
-   the `*_LISTS` settings once (`internal/listsimport`).
+6. **Lists import**: every start reconciles the `*_LISTS` settings into the
+   `lists` table additively (`internal/listsimport`); settings changes and setup
+   completion trigger the same import immediately.
 
 ## Upgrading from a Python-era install
 
@@ -292,8 +298,12 @@ The Go service is the only runtime:
 - **Explicit migration**: `POST /api/setup/migrate-from-env` copies the current
   environment into `app_settings`, encrypting sensitive keys and marking setup
   complete. Useful before removing the variables.
-- **List import**: the `*_LISTS` settings become `lists` rows once, only while
-  the table is empty. Rows the user deleted are never resurrected.
+- **List import**: the `*_LISTS` settings are reconciled into `lists` rows on
+  every start and after settings changes. Existing rows are never overwritten
+  (only an explicit `::<user>` suffix updates the user), but a row deleted in
+  the UI while its entry remains in a `*_LISTS` setting is re-added on the next
+  start because the settings are the source of truth. Remove the entry from the
+  setting to delete it permanently.
 - **Providers**: Python-only providers and their list settings are gone —
   Letterboxd, MDBList and TVDB lists are not fetched. IMDb, Trakt, AniList,
   Simkl (empty watchlist behaviour), StevenLu, TMDB and collections remain.

@@ -3,14 +3,24 @@
 // into rows in the lists table.
 //
 // It is deliberately narrow so it can be tested without SQLite: Import takes a
-// settings getter and a SaveList-shaped writer. The production writer is
+// settings getter and a store-shaped target. The production target is
 // *store.Store, so normalisation and upsert behaviour stay in one place.
+//
+// Settings are the source of truth: Import runs on every start and after
+// settings changes, additively. A configured entry missing from the database is
+// inserted; an existing row is left untouched (list URL, item count, last sync
+// and user) unless the settings entry carries an explicit ::<user> suffix that
+// differs from the stored user. Deleting a list in the UI while it remains in a
+// *_LISTS setting therefore re-adds it on the next start; that is intended.
 package listsimport
 
 import (
 	"context"
+	"fmt"
+	"os"
 	"strings"
 
+	"github.com/martynvdijke/listsync/backend/internal/settings"
 	"github.com/martynvdijke/listsync/backend/internal/store"
 )
 
@@ -18,9 +28,21 @@ import (
 // ConfigManager does (database, then environment, then default).
 type Settings func(key, def string) string
 
-// ListWriter is the one write Import needs. *store.Store satisfies it.
-type ListWriter interface {
+// Target is the storage Import needs. *store.Store satisfies it.
+type Target interface {
+	Lists(ctx context.Context) ([]store.List, error)
 	SaveList(ctx context.Context, p store.SaveListParams) error
+	UpdateListUser(ctx context.Context, listType, listID, userID string) (bool, error)
+}
+
+// Result reports what one Import pass did.
+type Result struct {
+	Configured int
+	Inserted   int
+	Updated    int
+	Unchanged  int
+	Skipped    int
+	Warnings   []string
 }
 
 // listSetting is one *_LISTS setting and the list type its entries become.
@@ -40,6 +62,21 @@ var orderedListSettings = []listSetting{
 	{"mdblist_lists", "mdblist"},
 }
 
+// supportedListTypes are the list types Import knows how to store. A type
+// outside this set is skipped with a warning rather than written.
+var supportedListTypes = map[string]struct{}{
+	"imdb":          {},
+	"trakt":         {},
+	"trakt_special": {},
+	"letterboxd":    {},
+	"anilist":       {},
+	"mdblist":       {},
+	"stevenlu":      {},
+	"tmdb":          {},
+	"simkl":         {},
+	"tvdb":          {},
+}
+
 // specialTraktMedia are the second colon-part values that turn a trakt entry
 // into a trakt_special one ("trending:movies", "popular:shows").
 var specialTraktMedia = map[string]struct{}{
@@ -50,12 +87,72 @@ var specialTraktMedia = map[string]struct{}{
 	"tv":     {},
 }
 
-// Import adds the lists configured in settings to target and returns how many
-// rows were written. Callers use it only for an empty lists table, so it never
-// resurrects a list the user deleted.
-func Import(ctx context.Context, get Settings, target ListWriter) (int, error) {
+// SettingsFromValues adapts a resolved settings snapshot to the getter Import
+// expects. SIMKL credentials are environment-only in the Go port, matching
+// internal/provider's engine wiring.
+func SettingsFromValues(values settings.Values, getenv func(string) string) Settings {
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	return func(key, def string) string {
+		var value string
+		switch key {
+		case "overseerr_user_id":
+			value = values.OverseerrUserID
+		case "imdb_lists":
+			value = values.ImdbLists
+		case "trakt_lists":
+			value = values.TraktLists
+		case "trakt_special_lists":
+			value = values.TraktSpecialLists
+		case "letterboxd_lists":
+			value = values.LetterboxdLists
+		case "anilist_lists":
+			value = values.AnilistLists
+		case "mdblist_lists":
+			value = values.MdblistLists
+		case "stevenlu_lists":
+			value = values.StevenluLists
+		case "tmdb_lists":
+			value = values.TmdbLists
+		case "tvdb_lists":
+			value = values.TvdbLists
+		case "simkl_lists":
+			value = values.SimklLists
+		case "simkl_client_id":
+			value = getenv("SIMKL_CLIENT_ID")
+		case "simkl_user_token":
+			value = getenv("SIMKL_USER_TOKEN")
+		}
+		if value == "" {
+			return def
+		}
+		return value
+	}
+}
+
+// Import additively reconciles the lists configured in settings with target and
+// reports per-category counts. Existing rows keep their stored list ID form,
+// URL, item count and last sync; only an explicit ::<user> suffix that differs
+// from the stored user updates user_id. Invalid entries are skipped with a
+// warning. Settings remain the source of truth, so a list deleted in the UI
+// while still configured is re-inserted here on the next start.
+func Import(ctx context.Context, get Settings, target Target) (Result, error) {
+	var result Result
 	if get == nil || target == nil {
-		return 0, nil
+		return result, nil
+	}
+
+	existing, err := target.Lists(ctx)
+	if err != nil {
+		return result, err
+	}
+	byKey := make(map[string]store.List, len(existing))
+	for _, row := range existing {
+		key := listKey(row.ListType, row.ListID)
+		if _, ok := byKey[key]; !ok {
+			byKey[key] = row
+		}
 	}
 
 	defaultUser := strings.TrimSpace(get("overseerr_user_id", ""))
@@ -64,19 +161,39 @@ func Import(ctx context.Context, get Settings, target ListWriter) (int, error) {
 	}
 
 	seen := make(map[string]struct{})
-	added := 0
+	skip := func(reason string) {
+		result.Skipped++
+		result.Warnings = append(result.Warnings, reason)
+	}
 
 	write := func(listID, listType, userID string) error {
-		requester := defaultUser
-		if userID != "" {
-			requester = userID
+		if _, ok := supportedListTypes[listType]; !ok {
+			skip(fmt.Sprintf("unsupported list type %q for %q", listType, listID))
+			return nil
 		}
-		key := listType + "\x00" + store.NormalizeListID(listType, listID)
+		key := listKey(listType, listID)
 		if _, ok := seen[key]; ok {
 			return nil
 		}
 		seen[key] = struct{}{}
+		result.Configured++
 
+		if row, ok := byKey[key]; ok {
+			if userID != "" && row.UserID != userID {
+				if _, err := target.UpdateListUser(ctx, listType, listID, userID); err != nil {
+					return err
+				}
+				result.Updated++
+			} else {
+				result.Unchanged++
+			}
+			return nil
+		}
+
+		requester := defaultUser
+		if userID != "" {
+			requester = userID
+		}
 		if err := target.SaveList(ctx, store.SaveListParams{
 			ListType: listType,
 			ListID:   listID,
@@ -85,14 +202,15 @@ func Import(ctx context.Context, get Settings, target ListWriter) (int, error) {
 		}); err != nil {
 			return err
 		}
-		added++
+		result.Inserted++
 		return nil
 	}
 
 	writeSetting := func(text, listType string) error {
 		for _, rawEntry := range strings.Split(text, ",") {
-			listID, userID := parseListEntry(rawEntry)
-			if listID == "" {
+			listID, userID, warning := parseEntry(rawEntry)
+			if warning != "" {
+				skip(warning)
 				continue
 			}
 			entryType := listType
@@ -112,7 +230,7 @@ func Import(ctx context.Context, get Settings, target ListWriter) (int, error) {
 			continue
 		}
 		if err := writeSetting(text, setting.listType); err != nil {
-			return added, err
+			return result, err
 		}
 	}
 
@@ -121,13 +239,13 @@ func Import(ctx context.Context, get Settings, target ListWriter) (int, error) {
 	if text := get("stevenlu_lists", ""); strings.Contains(strings.ToLower(text), "stevenlu") {
 		_, userID := parseListEntry(text)
 		if err := write("stevenlu", "stevenlu", userID); err != nil {
-			return added, err
+			return result, err
 		}
 	}
 
 	if text := get("tmdb_lists", ""); strings.TrimSpace(text) != "" {
 		if err := writeSetting(text, "tmdb"); err != nil {
-			return added, err
+			return result, err
 		}
 	}
 
@@ -138,20 +256,44 @@ func Import(ctx context.Context, get Settings, target ListWriter) (int, error) {
 	if clientID != "" && userToken != "" {
 		if text := get("simkl_lists", ""); strings.TrimSpace(text) != "" {
 			if err := writeSetting(text, "simkl"); err != nil {
-				return added, err
+				return result, err
 			}
 		} else if err := write("user_watchlist", "simkl", ""); err != nil {
-			return added, err
+			return result, err
 		}
 	}
 
 	if text := get("tvdb_lists", ""); strings.TrimSpace(text) != "" {
 		if err := writeSetting(text, "tvdb"); err != nil {
-			return added, err
+			return result, err
 		}
 	}
 
-	return added, nil
+	return result, nil
+}
+
+// listKey is the normalised identity used to match a configured entry against
+// an existing row, tolerating bare-ID and full-URL forms.
+func listKey(listType, listID string) string {
+	return listType + "\x00" + store.NormalizeListID(listType, listID)
+}
+
+// parseEntry validates one comma-separated entry. A blank entry or a "::"
+// separator with no numeric user tail is skipped with a warning instead of
+// being stored as a bogus list ID.
+func parseEntry(rawEntry string) (string, string, string) {
+	entry := strings.TrimSpace(rawEntry)
+	if entry == "" {
+		return "", "", "empty list entry skipped"
+	}
+	listID, userID := parseListEntry(entry)
+	if strings.Contains(entry, "::") && userID == "" {
+		return "", "", fmt.Sprintf("invalid list entry %q: expected ::<numeric user id> suffix", entry)
+	}
+	if listID == "" {
+		return "", "", fmt.Sprintf("invalid list entry %q", entry)
+	}
+	return listID, userID, ""
 }
 
 // parseListEntry splits one comma-separated entry into list ID and optional

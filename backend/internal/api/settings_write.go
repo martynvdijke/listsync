@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
 
+	"github.com/martynvdijke/listsync/backend/internal/listsimport"
 	"github.com/martynvdijke/listsync/backend/internal/secret"
 	"github.com/martynvdijke/listsync/backend/internal/store"
 	"github.com/martynvdijke/listsync/backend/internal/validate"
@@ -74,11 +76,47 @@ func (s *server) handleSettingsConfigUpdate(w http.ResponseWriter, r *http.Reque
 		}
 	}
 
+	// A newly configured list should appear immediately, without a restart.
+	// The import is additive and idempotent, so only run it when the body
+	// mentions a *_lists setting.
+	for key := range settings {
+		if strings.HasSuffix(key, "_lists") {
+			s.importConfiguredLists(r.Context())
+			break
+		}
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success":          true,
 		"message":          "Settings saved successfully to database. Changes are active immediately!",
 		"settings_updated": len(settings),
 	})
+}
+
+// importConfiguredLists reconciles the *_LISTS settings with the lists table
+// using the same shared importer startup uses. It is intentionally forgiving:
+// a failure is logged and never fails the settings save or setup request.
+func (s *server) importConfiguredLists(ctx context.Context) {
+	values, err := s.settings.Raw(ctx)
+	if err != nil {
+		s.logger.Warn("load settings for list import", "error", err)
+		return
+	}
+	result, err := listsimport.Import(ctx, listsimport.SettingsFromValues(values, os.Getenv), s.store)
+	if err != nil {
+		s.logger.Warn("import configured lists", "error", err)
+		return
+	}
+	for _, warning := range result.Warnings {
+		s.logger.Warn("skipped configured list entry", "reason", warning)
+	}
+	s.logger.Info("imported configured lists",
+		"configured", result.Configured,
+		"inserted", result.Inserted,
+		"updated", result.Updated,
+		"unchanged", result.Unchanged,
+		"skipped", result.Skipped,
+	)
 }
 
 // saveSetting is config.save_setting: infer the SQLite type, skip masked

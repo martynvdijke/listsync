@@ -26,6 +26,33 @@ type setupTestStore struct {
 	markErr     error
 	seerrRows   []store.SeerrUser
 	seerrErr    error
+
+	lists       []store.List
+	listsErr    error
+	savedList   []store.SaveListParams
+	saveListErr error
+	updates     [][3]string
+	updateErr   error
+}
+
+func (s *setupTestStore) Lists(context.Context) ([]store.List, error) {
+	return s.lists, s.listsErr
+}
+
+func (s *setupTestStore) SaveList(_ context.Context, p store.SaveListParams) error {
+	if s.saveListErr != nil {
+		return s.saveListErr
+	}
+	s.savedList = append(s.savedList, p)
+	return nil
+}
+
+func (s *setupTestStore) UpdateListUser(_ context.Context, listType, listID, userID string) (bool, error) {
+	if s.updateErr != nil {
+		return false, s.updateErr
+	}
+	s.updates = append(s.updates, [3]string{listType, listID, userID})
+	return true, nil
 }
 
 func (s *setupTestStore) SaveSetting(_ context.Context, p store.SaveSettingParams) error {
@@ -511,5 +538,36 @@ func TestSetupComplete(t *testing.T) {
 	}
 	if fake.markCalls != 1 {
 		t.Fatalf("MarkSetupComplete calls = %d", fake.markCalls)
+	}
+}
+
+func TestSetupCompleteImportsConfiguredLists(t *testing.T) {
+	t.Setenv("IMDB_LISTS", "ls456")
+	fake := &setupTestStore{}
+	handler := setupHandler(t, fake, testCipher(t))
+
+	recorder := setupPost(t, handler, "/api/setup/complete", "")
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	if fake.markCalls != 1 {
+		t.Fatalf("MarkSetupComplete calls = %d", fake.markCalls)
+	}
+	if len(fake.savedList) != 1 {
+		t.Fatalf("saved lists = %#v, want one imported imdb list", fake.savedList)
+	}
+	if row := fake.savedList[0]; row.ListType != "imdb" || row.ListID != "ls456" {
+		t.Fatalf("imported row = %#v", row)
+	}
+}
+
+func TestSetupCompleteSucceedsWhenImportFails(t *testing.T) {
+	t.Setenv("IMDB_LISTS", "ls456")
+	fake := &setupTestStore{listsErr: fmt.Errorf("db down")}
+	handler := setupHandler(t, fake, testCipher(t))
+
+	recorder := setupPost(t, handler, "/api/setup/complete", "")
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
 	}
 }

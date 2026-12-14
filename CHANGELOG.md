@@ -1,3 +1,10 @@
+# [2.3.0](https://github.com/martynvdijke/listsync/compare/v2.2.3...v2.3.0) (2026-12-14)
+
+
+### Features
+
+* **push:** send FCM web push when a sync completes ([382ed29](https://github.com/martynvdijke/listsync/commit/382ed290dad19f95068e0a64e11cb39791177fa8))
+
 ## [2.2.3](https://github.com/martynvdijke/listsync/compare/v2.2.2...v2.2.3) (2026-12-14)
 
 

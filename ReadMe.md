@@ -95,7 +95,7 @@ docker-compose -f docker-compose.local.yml up -d --build
 - Dashboard and API: `http://localhost:4222` (single origin; the Go service serves the embedded frontend and the JSON API)
 - Health: `http://localhost:4222/api/system/health`
 
-> A single Go service serves the API, the embedded frontend and the sync engine in one container managed by supervisor. There is no Node or Python runtime.
+> A single Go service serves the API, the embedded frontend and the sync engine in one container as the only foreground process. There is no Node, Python or supervisor.
 
 > Transition release: the compose files also publish `3222` to the same container port so the old `host:3222` browser origin keeps working. It can be removed after clients have moved to 4222.
 

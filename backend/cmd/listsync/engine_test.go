@@ -390,3 +390,18 @@ func TestEngineRunOptionsDefaultsUser(t *testing.T) {
 		t.Errorf("engineRunOptions user = %q, want 7", got.DefaultUserID)
 	}
 }
+
+// TestEnginePartsSyncController proves the engine exposes its scheduler to the
+// API, and that an absent engine yields nil (no typed-nil interface).
+func TestEnginePartsSyncController(t *testing.T) {
+	var absent *engineParts
+	if controller := absent.SyncController(); controller != nil {
+		t.Fatalf("nil engine controller = %v, want nil", controller)
+	}
+
+	scheduler := &sync.Scheduler{}
+	parts := &engineParts{Scheduler: scheduler}
+	if controller := parts.SyncController(); controller != scheduler {
+		t.Fatalf("SyncController = %v, want the scheduler", controller)
+	}
+}

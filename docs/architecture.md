@@ -483,8 +483,6 @@ flowchart TD
 ```mermaid
 graph TB
     subgraph Container["ListSync Docker Container"]
-        Supervisor[Supervisor Process Manager]
-
         subgraph Services["Services"]
             App[Go Service<br/>:4222<br/>API + embedded frontend + sync engine]
         end
@@ -493,7 +491,6 @@ graph TB
             SQLite[(SQLite Database<br/>/data)]
         end
 
-        Supervisor --> App
         App --> SQLite
     end
 

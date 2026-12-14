@@ -238,9 +238,8 @@ Default Docker setup includes these volume mappings:
 
 ```yaml
 volumes:
-  - ./data:/usr/src/app/data          # Data persistence
+  - ./data:/usr/src/app/data          # Data persistence (database, log, key)
   - ./.env:/usr/src/app/.env          # Configuration
-  - ./logs:/var/log/supervisor        # Logs (optional)
 ```
 
 #### Port Configuration

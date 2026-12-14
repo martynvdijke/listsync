@@ -66,17 +66,26 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/listsync ./cmd/lis
 # Stage 3: Final Runtime Image
 FROM debian:bookworm-slim AS runtime
 
-# Runtime needs: CA certificates for outbound HTTPS, tzdata for TZ, curl for the
-# container healthcheck, and supervisor to run the single program.
+# Runtime needs: CA certificates for outbound HTTPS, tzdata for TZ, and curl
+# for the container healthcheck. No Python, no supervisor, no process manager —
+# the Go binary is the only foreground process.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     tzdata \
     curl \
-    supervisor \
     && rm -rf /var/lib/apt/lists/*
 
+# Runtime defaults equivalent to the old supervisor program environment. Every
+# value stays overridable with `-e`/compose environment entries.
 ENV TZ=UTC \
-    RUNNING_IN_DOCKER=true
+    RUNNING_IN_DOCKER=true \
+    LISTS_SYNC_HOST=0.0.0.0 \
+    LISTS_SYNC_PORT=4222 \
+    LISTS_SYNC_DB=/usr/src/app/data/list_sync.db \
+    LISTS_SYNC_DATA_DIR=/usr/src/app/data \
+    LISTS_SYNC_ENV_FILE=/usr/src/app/.env \
+    LISTS_SYNC_ENCRYPTION_KEY_FILE=/usr/src/app/data/.encryption_key \
+    LISTS_SYNC_ENGINE_ENABLED=true
 
 WORKDIR /usr/src/app
 
@@ -86,29 +95,8 @@ COPY --from=go-builder /out/listsync /usr/local/bin/listsync
 # ./data volume can override it.
 COPY data/popular-collections-revised.json ./data/popular-collections-revised.json
 
-# Create the runtime directories supervisor writes logs into.
-RUN mkdir -p /usr/src/app/data /var/log/supervisor
-
-# Supervisor runs exactly one program: listsync.
-RUN printf '%s\n' \
-    '[supervisord]' \
-    'nodaemon=true' \
-    'user=root' \
-    'logfile=/var/log/supervisor/supervisord.log' \
-    'pidfile=/var/run/supervisord.pid' \
-    'silent=true' \
-    'loglevel=warn' \
-    '' \
-    '[program:listsync]' \
-    'command=/usr/local/bin/listsync' \
-    'directory=/usr/src/app' \
-    'environment=LISTS_SYNC_HOST="0.0.0.0",LISTS_SYNC_PORT="4222",LISTS_SYNC_DB="/usr/src/app/data/list_sync.db",LISTS_SYNC_DATA_DIR="/usr/src/app/data",LISTS_SYNC_ENV_FILE="/usr/src/app/.env",LISTS_SYNC_ENCRYPTION_KEY_FILE="/usr/src/app/data/.encryption_key",LISTS_SYNC_ENGINE_ENABLED="true"' \
-    'autostart=true' \
-    'autorestart=true' \
-    'stdout_logfile=/dev/stdout' \
-    'stdout_logfile_maxbytes=0' \
-    'redirect_stderr=true' \
-    > /etc/supervisor/conf.d/listsync.conf
+# Create the data directory for the database, log and encryption key.
+RUN mkdir -p /usr/src/app/data
 
 EXPOSE 4222
 
@@ -117,4 +105,6 @@ EXPOSE 4222
 HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
     CMD curl -f http://localhost:4222/api/system/health
 
-CMD ["/usr/bin/supervisord", "-c", "/etc/supervisor/conf.d/listsync.conf"]
+# The Go process handles SIGTERM/SIGINT itself (signal.NotifyContext) and is
+# safe as PID 1, so it runs directly with no init shim.
+ENTRYPOINT ["/usr/local/bin/listsync"]

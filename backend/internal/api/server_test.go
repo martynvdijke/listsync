@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/martynvdijke/listsync/backend/internal/api"
@@ -738,4 +739,57 @@ var fakePosterUpdates = map[*fakeStore][]fakePosterUpdate{}
 func (f *fakeStore) UpdateItemPosterURL(_ context.Context, itemID int64, posterURL string) error {
 	fakePosterUpdates[f] = append(fakePosterUpdates[f], fakePosterUpdate{itemID: itemID, url: posterURL})
 	return nil
+}
+
+// --- /api route-miss 404 before auth (appended) ---
+
+func TestUnknownAPIPathIs404BeforeAuth(t *testing.T) {
+	handler := newHandler(t, &fakeStore{}, api.Options{APIToken: "secret"})
+
+	withoutToken := httptest.NewRecorder()
+	handler.ServeHTTP(withoutToken, httptest.NewRequest(http.MethodGet, "/api/does-not-exist", nil))
+	if withoutToken.Code != http.StatusNotFound {
+		t.Fatalf("no token: status = %d, want 404", withoutToken.Code)
+	}
+	if body := decode(t, withoutToken); body["detail"] != "not found" {
+		t.Fatalf("no token: body = %#v", body)
+	}
+
+	request := httptest.NewRequest(http.MethodGet, "/api/does-not-exist", nil)
+	request.Header.Set("Authorization", "Bearer secret")
+	withToken := httptest.NewRecorder()
+	handler.ServeHTTP(withToken, request)
+	if withToken.Code != http.StatusNotFound {
+		t.Fatalf("with token: status = %d, want 404", withToken.Code)
+	}
+	if body := decode(t, withToken); body["detail"] != "not found" {
+		t.Fatalf("with token: body = %#v", body)
+	}
+}
+
+func TestKnownAPIRouteStillRequiresToken(t *testing.T) {
+	handler := newHandler(t, &fakeStore{}, api.Options{APIToken: "secret"})
+
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/lists", nil))
+	if recorder.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+}
+
+func TestNonAPINavigationStillUsesGate(t *testing.T) {
+	handler := newHandler(t, &fakeStore{}, forwardOptions())
+
+	request := httptest.NewRequest(http.MethodGet, "/dashboard", nil)
+	request.Header.Set("Accept", "text/html")
+	request.RemoteAddr = "10.1.2.3:4567"
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusFound {
+		t.Fatalf("status = %d, want a login redirect", recorder.Code)
+	}
+	if location := recorder.Header().Get("Location"); !strings.HasPrefix(location, "/login?redirect=") {
+		t.Fatalf("Location = %q, want the login redirect", location)
+	}
 }

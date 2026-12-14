@@ -1,40 +1,38 @@
-// Sync-control API: manual trigger, process discovery, live status and cancel.
+// Sync-control API: manual trigger, status and cancel.
 //
-// Data directory: Python hard-codes ./data. This port resolves
-// LISTS_SYNC_DATA_DIR first, then the directory of LISTS_SYNC_DB (default
-// "data/list_sync.db"), so the API and the database always agree on where
-// request/cancel files live.
+// Syncs run in this process (internal/sync's Scheduler). The API therefore
+// talks to a SyncController instead of discovering worker processes or sending
+// UNIX signals: there is no Python worker to signal, and scanning the process
+// table for "python ... listsync" would match the container's supervisor and
+// signal PID 1.
 //
-// Everything external is a package-level variable (clock, data dir, process
-// lister, signal sender, liveness probe, sleeper) so tests never signal a real
-// process or write into the repository's data directory.
+// Data directory: the resolveSyncControlDataDir precedence (LISTS_SYNC_DATA_DIR,
+// then the directory of LISTS_SYNC_DB) is shared with the log/image helpers.
 package api
 
 import (
-	"crypto/rand"
-	"encoding/hex"
+	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
-	"syscall"
 	"time"
 )
 
-var (
-	syncControlDataDir       = resolveSyncControlDataDir
-	syncControlNow           = time.Now
-	syncControlListProcesses = listListsyncProcesses
-	syncControlProcessInfo   = readProcessInfo
-	syncControlSignal        = sendProcessSignal
-	syncControlProcessExists = processExists
-	syncControlSleep         = time.Sleep
-)
+// SyncController is the narrow sync surface the API holds. internal/sync's
+// Scheduler implements it; nil is valid and means the engine is not running.
+type SyncController interface {
+	Trigger(ctx context.Context) error                                // request an immediate full sync
+	TriggerSingle(ctx context.Context, listType, listID string) error // request one list
+	Cancel(ctx context.Context, jobID string) error                   // cancel the in-flight run, if any
+	Running() (bool, string, string)                                  // running, sessionID, syncType
+}
+
+// syncControlNow is a variable so handler tests can pin the clock.
+var syncControlNow = time.Now
 
 // resolveSyncControlDataDir applies the documented precedence.
 func resolveSyncControlDataDir() string {
@@ -48,23 +46,9 @@ func resolveSyncControlDataDir() string {
 	return filepath.Dir(db)
 }
 
-// listsyncProcess is one discovered worker process.
-type listsyncProcess struct {
-	PID     int
-	Cmdline []string
-	Status  string
-	Created string
-}
-
-// processDetails is the per-process data the status endpoint reports.
-type processDetails struct {
-	Status        string
-	MemoryPercent float64
-	CPUPercent    float64
-}
-
-// handleSyncTrigger ports POST /api/sync/trigger. It writes a request file for
-// single-list syncs and signals every worker; it never touches the database.
+// handleSyncTrigger ports POST /api/sync/trigger and POST /api/sync/single. It
+// asks the in-process controller for a run; it never signals a process and
+// never writes sync_history.
 func (s *server) handleSyncTrigger(w http.ResponseWriter, r *http.Request) {
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -104,94 +88,49 @@ func (s *server) handleSyncTrigger(w http.ResponseWriter, r *http.Request) {
 		syncType = "single"
 	}
 
-	processes := syncControlListProcesses()
-	if len(processes) == 0 {
+	if s.syncController == nil {
 		writeError(w, http.StatusNotFound,
 			"No ListSync process found. Please ensure ListSync is running in automated mode.")
 		return
 	}
 
-	dataDir := syncControlDataDir()
-	if syncType == "single" && len(targetList) > 0 {
-		now := syncControlNow()
-		requestData := map[string]any{
-			"list_type":    targetList["list_type"],
-			"list_id":      targetList["list_id"],
-			"timestamp":    seerrTimestamp(now),
-			"requested_by": "web_ui",
-		}
-		requestsDir := filepath.Join(dataDir, "sync_requests")
-		if err := os.MkdirAll(requestsDir, 0o755); err != nil {
-			s.internalError(w, r, "create sync requests directory", err)
-			return
-		}
-		requestFile := filepath.Join(requestsDir,
-			fmt.Sprintf("single_sync_%s_%s.json", now.Format("20060102_150405"), randomSuffix()))
-		if err := writeJSONFile(requestFile, requestData); err != nil {
-			s.internalError(w, r, "write single sync request", err)
-			return
-		}
-		if err := writeJSONFile(filepath.Join(dataDir, "single_list_sync_request.json"), requestData); err != nil {
-			s.internalError(w, r, "write legacy sync request", err)
-			return
-		}
-		_ = os.Setenv("SINGLE_LIST_SYNC", "true")
-		if text, ok := targetList["list_type"].(string); ok {
-			_ = os.Setenv("SINGLE_LIST_TYPE", text)
-		}
-		if text, ok := targetList["list_id"].(string); ok {
-			_ = os.Setenv("SINGLE_LIST_ID", text)
+	var triggerErr error
+	if syncType == "single" {
+		listType, _ := targetList["list_type"].(string)
+		listID, _ := targetList["list_id"].(string)
+		if listType != "" && listID != "" {
+			triggerErr = s.syncController.TriggerSingle(r.Context(), listType, listID)
+		} else {
+			// A single request without a usable list falls back to a full sync,
+			// exactly as the previous handler treated an incomplete target.
+			syncType = "all"
+			targetList = nil
+			triggerErr = s.syncController.Trigger(r.Context())
 		}
 	} else {
-		legacy := filepath.Join(dataDir, "single_list_sync_request.json")
-		if err := os.Remove(legacy); err != nil && !errors.Is(err, os.ErrNotExist) {
-			s.logger.Debug("remove legacy sync request", "error", err)
-		}
-		_ = os.Unsetenv("SINGLE_LIST_SYNC")
-		_ = os.Unsetenv("SINGLE_LIST_TYPE")
-		_ = os.Unsetenv("SINGLE_LIST_ID")
-	}
-
-	// Manual trigger runs immediately: drop any pause left by a cancellation.
-	clearPauseUntil(dataDir)
-
-	signalsSent := make([]map[string]any, 0, len(processes))
-	signalErrors := make([]map[string]any, 0)
-	for _, process := range processes {
-		if err := syncControlSignal(process.PID, syscall.SIGUSR1); err != nil {
-			signalErrors = append(signalErrors, map[string]any{"pid": process.PID, "error": signalErrorText(err)})
-			continue
-		}
-		signalsSent = append(signalsSent, map[string]any{
-			"pid":     process.PID,
-			"cmdline": process.Cmdline,
-			"status":  "signal_sent",
-		})
-	}
-	if len(signalsSent) == 0 && len(signalErrors) > 0 {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{
-			"detail": "Failed to send signals to any ListSync process: " + formatSignalErrors(signalErrors),
-		})
-		return
+		triggerErr = s.syncController.Trigger(r.Context())
 	}
 
 	var target any
 	if syncType == "single" {
 		target = targetList
 	}
-	var errs any
-	if len(signalErrors) > 0 {
-		errs = signalErrors
+
+	success := triggerErr == nil
+	message := fmt.Sprintf("Manual %s sync triggered successfully", syncType)
+	if triggerErr != nil {
+		message = triggerErr.Error()
 	}
+
 	writeJSON(w, http.StatusOK, map[string]any{
-		"success":      true,
+		"success":      success,
 		"sync_type":    syncType,
 		"target_list":  target,
-		"message":      fmt.Sprintf("Manual %s sync triggered successfully for %d process(es)", syncType, len(signalsSent)),
-		"signals_sent": signalsSent,
-		"errors":       errs,
-		"note":         "Sync should start immediately if ListSync is running in automated mode",
-		"method":       map[bool]string{true: "file_based", false: "signal_only"}[syncType == "single"],
+		"message":      message,
+		"signals_sent": []any{},
+		"errors":       nil,
+		"note":         "Sync runs in this process",
+		"method":       "in-process",
 		"timestamp":    seerrTimestamp(syncControlNow()),
 	})
 }
@@ -201,46 +140,36 @@ func (s *server) handleSyncSingle(w http.ResponseWriter, r *http.Request) {
 	s.handleSyncTrigger(w, r)
 }
 
-// handleSyncStatus ports GET /api/sync/status (process discovery only).
+// handleSyncStatus ports GET /api/sync/status. It reports the in-process engine
+// (zero or one entry) instead of discovered worker processes.
 func (s *server) handleSyncStatus(w http.ResponseWriter, r *http.Request) {
-	processes := syncControlListProcesses()
-	info := make([]map[string]any, 0, len(processes))
-	for _, process := range processes {
-		details, err := syncControlProcessInfo(process.PID)
-		if err != nil {
-			info = append(info, map[string]any{
-				"pid":        process.PID,
-				"status":     "unknown",
-				"created":    process.Created,
-				"cmdline":    process.Cmdline,
-				"error":      err.Error(),
-				"can_signal": false,
-			})
-			continue
+	running := false
+	processes := make([]any, 0, 1)
+	if s.syncController != nil {
+		running, _, _ = s.syncController.Running()
+		status := "idle"
+		if running {
+			status = "running"
 		}
-		status := details.Status
-		if status == "" {
-			status = process.Status
-		}
-		info = append(info, map[string]any{
-			"pid":            process.PID,
-			"status":         status,
-			"created":        process.Created,
-			"cmdline":        process.Cmdline,
-			"memory_percent": details.MemoryPercent,
-			"cpu_percent":    details.CPUPercent,
-			"can_signal":     true,
+		processes = append(processes, map[string]any{
+			"pid":        os.Getpid(),
+			"status":     status,
+			"cmdline":    append([]string(nil), os.Args...),
+			"can_signal": false,
 		})
 	}
 
 	syncMethod := "none"
-	if len(processes) > 0 {
-		syncMethod = "signal"
+	canTrigger := false
+	if s.syncController != nil {
+		syncMethod = "in-process"
+		canTrigger = !running
 	}
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"processes_found":  len(processes),
-		"processes":        info,
-		"can_trigger_sync": len(processes) > 0,
+		"processes":        processes,
+		"can_trigger_sync": canTrigger,
 		"sync_method":      syncMethod,
 		"timestamp":        seerrTimestamp(syncControlNow()),
 	})
@@ -303,18 +232,19 @@ func (s *server) handleSyncStatusLive(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// handleSyncCancel ports POST /api/sync/{job_id}/cancel.
+// handleSyncCancel ports POST /api/sync/{job_id}/cancel. It cancels the run's
+// context through the controller; the session code records the "cancelled"
+// status, so the API never writes sync_history itself.
 func (s *server) handleSyncCancel(w http.ResponseWriter, r *http.Request) {
 	jobID := r.PathValue("job_id")
 	now := syncControlNow()
 
-	current, err := s.store.CurrentSync(r.Context(), true)
-	if err != nil {
-		s.logger.Error("load sync for cancel", "path", r.URL.Path, "error", err)
-		writeError(w, http.StatusInternalServerError, "Failed to cancel sync: "+err.Error())
-		return
+	running := false
+	sessionID := ""
+	if s.syncController != nil {
+		running, sessionID, _ = s.syncController.Running()
 	}
-	if current == nil || !current.InProgress {
+	if !running {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"success":   false,
 			"message":   "No sync is currently running",
@@ -324,398 +254,39 @@ func (s *server) handleSyncCancel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	dataDir := syncControlDataDir()
-	sessionID := current.SessionID
-	targetPID := current.PID
-
-	setCancelRequest(dataDir, sessionID)
-
-	if targetPID == nil || *targetPID <= 0 || !syncControlProcessExists(int(*targetPID)) {
-		for _, process := range syncControlListProcesses() {
-			if syncControlProcessExists(process.PID) {
-				pid := int64(process.PID)
-				targetPID = &pid
-				break
-			}
-		}
+	if err := s.syncController.Cancel(r.Context(), jobID); err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"success":   false,
+			"message":   err.Error(),
+			"job_id":    jobID,
+			"timestamp": seerrTimestamp(now),
+		})
+		return
 	}
 
-	terminated := false
-	var terminationMethod any
-	if targetPID != nil {
-		pid := int(*targetPID)
-		if err := syncControlSignal(pid, syscall.SIGTERM); err == nil {
-			terminationMethod = "SIGTERM"
-		}
-		for i := 0; i < 10; i++ {
-			syncControlSleep(500 * time.Millisecond)
-			if !syncControlProcessExists(pid) {
-				terminated = true
-				break
-			}
-		}
-		if !terminated {
-			if err := syncControlSignal(pid, syscall.SIGKILL); err == nil {
-				terminationMethod = "SIGKILL"
-			}
-			for i := 0; i < 6; i++ {
-				syncControlSleep(500 * time.Millisecond)
-				if !syncControlProcessExists(pid) {
-					terminated = true
-					break
-				}
-			}
-		}
+	// The controller pauses the scheduler after a cancel using the configured
+	// interval (minimum one hour). Report the same timestamp here.
+	interval, intervalErr := s.store.SyncInterval(r.Context())
+	if intervalErr != nil {
+		s.logger.Warn("load interval for cancellation pause", "error", intervalErr)
 	}
+	if interval <= 0 {
+		interval = 1
+	}
+	pause := now.UTC().Add(time.Duration(interval * float64(time.Hour)))
 
-	var pauseUntil any
-	if sessionID != "" {
-		if err := s.store.EndSync(r.Context(), sessionID, stringPtr("cancelled")); err != nil {
-			// Python logs and keeps the response; the cancel flag/pause stay as-is.
-			s.logger.Error("mark cancelled sync ended", "session", sessionID, "error", err)
-		} else {
-			clearCancelRequest(dataDir, sessionID)
-			interval, intervalErr := s.store.SyncInterval(r.Context())
-			if intervalErr != nil {
-				s.logger.Warn("load interval for cancellation pause", "error", intervalErr)
-			}
-			if interval <= 0 {
-				interval = 1
-			}
-			pause := now.UTC().Add(time.Duration(interval * float64(time.Hour)))
-			pauseText := seerrTimestamp(pause)
-			setPauseUntil(dataDir, pauseText)
-			pauseUntil = pauseText
-		}
-	}
-
-	var targetPIDValue any
-	if targetPID != nil {
-		targetPIDValue = *targetPID
-	}
-	message := "Cancellation requested; process may still be shutting down"
-	if terminated {
-		message = "Sync cancelled"
-	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"success":            terminated,
-		"message":            message,
+		"success":            true,
+		"message":            "Sync cancelled",
 		"job_id":             jobID,
-		"terminated":         terminated,
-		"termination_method": terminationMethod,
-		"target_pid":         targetPIDValue,
+		"terminated":         true,
+		"termination_method": "in-process",
+		"target_pid":         nil,
 		"session_id":         sessionID,
-		"pause_until":        pauseUntil,
-		"timestamp":          seerrTimestamp(syncControlNow()),
+		"pause_until":        seerrTimestamp(pause),
+		"timestamp":          seerrTimestamp(now),
 	})
 }
-
-// ---- cancel-request file -------------------------------------------------
-
-// cancelRequests mirrors the Python JSON file: session ids map to
-// {"cancel_requested": true}, plus a top-level "pause_until" string.
-type cancelRequests map[string]any
-
-func readCancelRequests(dataDir string) cancelRequests {
-	data := cancelRequests{}
-	raw, err := os.ReadFile(filepath.Join(dataDir, "cancel_requests.json"))
-	if err != nil {
-		return data
-	}
-	if err := json.Unmarshal(raw, &data); err != nil || data == nil {
-		return cancelRequests{}
-	}
-	return data
-}
-
-// writeCancelRequests fails silently, like _write_cancel_requests.
-func writeCancelRequests(dataDir string, data cancelRequests) {
-	if err := os.MkdirAll(dataDir, 0o755); err != nil {
-		return
-	}
-	raw, err := json.Marshal(data)
-	if err != nil {
-		return
-	}
-	_ = os.WriteFile(filepath.Join(dataDir, "cancel_requests.json"), raw, 0o644)
-}
-
-func setCancelRequest(dataDir, sessionID string) {
-	if sessionID == "" {
-		return
-	}
-	data := readCancelRequests(dataDir)
-	data[sessionID] = map[string]any{"cancel_requested": true}
-	writeCancelRequests(dataDir, data)
-}
-
-func clearCancelRequest(dataDir, sessionID string) {
-	data := readCancelRequests(dataDir)
-	if _, ok := data[sessionID]; !ok {
-		return
-	}
-	delete(data, sessionID)
-	writeCancelRequests(dataDir, data)
-}
-
-func setPauseUntil(dataDir, value string) {
-	data := readCancelRequests(dataDir)
-	data["pause_until"] = value
-	writeCancelRequests(dataDir, data)
-}
-
-func clearPauseUntil(dataDir string) {
-	data := readCancelRequests(dataDir)
-	if _, ok := data["pause_until"]; !ok {
-		return
-	}
-	delete(data, "pause_until")
-	writeCancelRequests(dataDir, data)
-}
-
-// ---- process discovery ---------------------------------------------------
-
-// listListsyncProcesses scans /proc for python processes whose command line
-// mentions ListSync, excluding the API server itself.
-func listListsyncProcesses() []listsyncProcess {
-	entries, err := os.ReadDir("/proc")
-	if err != nil {
-		return []listsyncProcess{}
-	}
-	processes := make([]listsyncProcess, 0)
-	for _, entry := range entries {
-		pid, err := strconv.Atoi(entry.Name())
-		if err != nil || pid <= 0 {
-			continue
-		}
-		raw, err := os.ReadFile(filepath.Join("/proc", entry.Name(), "cmdline"))
-		if err != nil {
-			continue
-		}
-		cmdline := splitCmdline(raw)
-		if !isListsyncCmdline(cmdline) {
-			continue
-		}
-		process := listsyncProcess{PID: pid, Cmdline: cmdline, Status: "unknown"}
-		process.Created, process.Status = readProcessStat(pid)
-		processes = append(processes, process)
-	}
-	return processes
-}
-
-// isListsyncCmdline is the Python filter: python + list_sync/listsync, but not
-// the API process (api_server.py).
-func isListsyncCmdline(cmdline []string) bool {
-	joined := strings.ToLower(strings.Join(cmdline, " "))
-	if !strings.Contains(joined, "python") {
-		return false
-	}
-	if !strings.Contains(joined, "list_sync") && !strings.Contains(joined, "listsync") {
-		return false
-	}
-	return !strings.Contains(joined, "api_server.py")
-}
-
-func splitCmdline(raw []byte) []string {
-	trimmed := strings.TrimRight(string(raw), "\x00")
-	if trimmed == "" {
-		return nil
-	}
-	return strings.Split(trimmed, "\x00")
-}
-
-// readProcessStat approximates psutil's status/created fields from
-// /proc/<pid>/stat. HZ is assumed to be 100 (the Linux default); a different
-// CONFIG_HZ only skews the reported creation time.
-func readProcessStat(pid int) (string, string) {
-	raw, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat"))
-	if err != nil {
-		return "", "unknown"
-	}
-	text := string(raw)
-	closeIdx := strings.LastIndex(text, ")")
-	if closeIdx < 0 || closeIdx+2 >= len(text) {
-		return "", "unknown"
-	}
-	fields := strings.Fields(text[closeIdx+2:])
-	if len(fields) < 20 {
-		return "", "unknown"
-	}
-	status := statStateName(fields[0])
-	if btime, ok := bootTime(); ok {
-		if ticks, err := strconv.ParseInt(fields[19], 10, 64); err == nil {
-			return seerrTimestamp(time.Unix(btime+ticks/100, 0)), status
-		}
-	}
-	return "", status
-}
-
-// readProcessInfo approximates psutil's memory_percent (RSS / MemTotal) and
-// cpu_percent (lifetime utime+stime / process age; psutil's first sample is 0).
-func readProcessInfo(pid int) (processDetails, error) {
-	raw, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "stat"))
-	if err != nil {
-		return processDetails{}, err
-	}
-	text := string(raw)
-	closeIdx := strings.LastIndex(text, ")")
-	if closeIdx < 0 || closeIdx+2 >= len(text) {
-		return processDetails{}, fmt.Errorf("malformed stat for pid %d", pid)
-	}
-	fields := strings.Fields(text[closeIdx+2:])
-	if len(fields) < 20 {
-		return processDetails{}, fmt.Errorf("short stat for pid %d", pid)
-	}
-
-	details := processDetails{Status: statStateName(fields[0])}
-	if statm, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "statm")); err == nil {
-		parts := strings.Fields(string(statm))
-		if len(parts) >= 2 {
-			if resident, err := strconv.ParseInt(parts[1], 10, 64); err == nil {
-				if totalKB, ok := totalMemoryKB(); ok && totalKB > 0 {
-					usedKB := resident * int64(os.Getpagesize()) / 1024
-					details.MemoryPercent = float64(usedKB) / float64(totalKB) * 100
-				}
-			}
-		}
-	}
-	if btime, ok := bootTime(); ok {
-		if ticks, err := strconv.ParseInt(fields[19], 10, 64); err == nil {
-			started := time.Unix(btime+ticks/100, 0)
-			age := syncControlNow().Sub(started).Seconds()
-			utime, _ := strconv.ParseInt(fields[11], 10, 64)
-			stime, _ := strconv.ParseInt(fields[12], 10, 64)
-			if age > 0 {
-				details.CPUPercent = float64(utime+stime) / 100 / age * 100
-			}
-		}
-	}
-	return details, nil
-}
-
-func statStateName(state string) string {
-	switch state {
-	case "R":
-		return "running"
-	case "S":
-		return "sleeping"
-	case "D":
-		return "disk-sleep"
-	case "Z":
-		return "zombie"
-	case "T":
-		return "stopped"
-	case "t":
-		return "tracing-stop"
-	case "X", "x":
-		return "dead"
-	case "I":
-		return "idle"
-	default:
-		return "unknown"
-	}
-}
-
-func bootTime() (int64, bool) {
-	raw, err := os.ReadFile("/proc/stat")
-	if err != nil {
-		return 0, false
-	}
-	for _, line := range strings.Split(string(raw), "\n") {
-		if !strings.HasPrefix(line, "btime ") {
-			continue
-		}
-		value, err := strconv.ParseInt(strings.TrimSpace(strings.TrimPrefix(line, "btime ")), 10, 64)
-		if err != nil {
-			return 0, false
-		}
-		return value, true
-	}
-	return 0, false
-}
-
-func totalMemoryKB() (int64, bool) {
-	raw, err := os.ReadFile("/proc/meminfo")
-	if err != nil {
-		return 0, false
-	}
-	for _, line := range strings.Split(string(raw), "\n") {
-		if !strings.HasPrefix(line, "MemTotal:") {
-			continue
-		}
-		fields := strings.Fields(line)
-		if len(fields) < 2 {
-			return 0, false
-		}
-		value, err := strconv.ParseInt(fields[1], 10, 64)
-		if err != nil {
-			return 0, false
-		}
-		return value, true
-	}
-	return 0, false
-}
-
-// sendProcessSignal is the only place a real signal is sent. SIGUSR1, SIGTERM
-// and SIGKILL are POSIX-only; the API image is Linux, and tests stub this.
-func sendProcessSignal(pid int, signal syscall.Signal) error {
-	return syscall.Kill(pid, signal)
-}
-
-// formatSignalErrors renders the Python f-string's list-of-dicts repr.
-func formatSignalErrors(errs []map[string]any) string {
-	parts := make([]string, 0, len(errs))
-	for _, entry := range errs {
-		parts = append(parts, fmt.Sprintf("{'pid': %v, 'error': '%v'}", entry["pid"], entry["error"]))
-	}
-	return "[" + strings.Join(parts, ", ") + "]"
-}
-
-func signalErrorText(err error) string {
-	switch {
-	case errors.Is(err, syscall.ESRCH):
-		return "Process not found (may have exited)"
-	case errors.Is(err, syscall.EPERM):
-		return "Permission denied (insufficient privileges)"
-	default:
-		return err.Error()
-	}
-}
-
-// processExists uses the signal-0 probe (no psutil in the Go service).
-func processExists(pid int) bool {
-	if pid <= 0 {
-		return false
-	}
-	err := syscall.Kill(pid, 0)
-	if err == nil {
-		return true
-	}
-	return errors.Is(err, syscall.EPERM)
-}
-
-// ---- helpers -------------------------------------------------------------
-
-func writeJSONFile(path string, value any) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	raw, err := json.MarshalIndent(value, "", "  ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(path, raw, 0o644)
-}
-
-func randomSuffix() string {
-	buf := make([]byte, 4)
-	if _, err := rand.Read(buf); err != nil {
-		return fmt.Sprintf("%08x", syncControlNow().UnixNano()&0xFFFFFFFF)
-	}
-	return hex.EncodeToString(buf)
-}
-
-func stringPtr(value string) *string { return &value }
 
 // parseSyncDBTime reads the raw SQLite UTC timestamp text.
 func parseSyncDBTime(value string) (time.Time, bool) {

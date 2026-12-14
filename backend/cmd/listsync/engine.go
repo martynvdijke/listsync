@@ -69,6 +69,16 @@ type engineParts struct {
 // Run runs the scheduler's loop until ctx is cancelled.
 func (p *engineParts) Run(ctx context.Context) error { return p.Scheduler.Run(ctx) }
 
+// SyncController returns the scheduler as the API's sync controller. It is nil
+// when the engine is disabled or failed to start, which makes the API report no
+// in-process engine instead of a typed-nil controller.
+func (p *engineParts) SyncController() *sync.Scheduler {
+	if p == nil {
+		return nil
+	}
+	return p.Scheduler
+}
+
 // maybeStartEngine is the single decision point main calls. It returns nil
 // parts when the engine is disabled, and also when construction fails (the
 // failure is logged and the API keeps serving). It never panics or exits.
@@ -163,6 +173,15 @@ func buildEngine(ctx context.Context, cfg config.Config, st engineStore, logger 
 				return 0, err
 			}
 			return durationFromHours(hours), nil
+		},
+		// A cancellation pause uses the raw configured interval; the scheduler
+		// floors it at one hour (0 means "use that floor").
+		PauseInterval: func(ctx context.Context) (time.Duration, error) {
+			hours, err := st.SyncInterval(ctx)
+			if err != nil {
+				return 0, err
+			}
+			return time.Duration(hours * float64(time.Hour)), nil
 		},
 		Logger: logger,
 		// Every scheduler-started run uses the resolved 4K/user defaults, and

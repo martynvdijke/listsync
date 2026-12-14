@@ -105,6 +105,9 @@ type Options struct {
 	// nil is valid: enrichment is then skipped and responses keep their
 	// database-cached shape.
 	TMDB *tmdb.Client
+	// Sync is the in-process sync engine. nil means the engine is disabled or
+	// failed to start; sync-control handlers then report no engine.
+	Sync SyncController
 }
 
 // New builds the Go API handler.
@@ -142,6 +145,7 @@ func New(st Store, opts Options) (http.Handler, error) {
 		trustedProxies: trustedProxies,
 		allowedEmails:  allowedEmails,
 		oidc:           oidcAuthenticator,
+		syncController: opts.Sync,
 	}
 	if opts.TMDB != nil {
 		server.tmdb = opts.TMDB
@@ -254,9 +258,9 @@ func New(st Store, opts Options) (http.Handler, error) {
 	mux.HandleFunc("POST /auth/logout", server.handleAuthLogout)
 	mux.HandleFunc("GET /firebase-messaging-sw.js", server.handleServiceWorker)
 
-	// Unknown /api/** paths answer with the same JSON 404 the frontend already
-	// handles; the legacy Python proxy is gone.
-	mux.HandleFunc("/api/", server.handleAPINotFound)
+	// No /api/ catch-all: unknown /api paths match the static "/" route, and
+	// wrap answers their JSON 404 before the auth gate. The legacy Python proxy
+	// is gone.
 	mux.HandleFunc("/", server.handleStatic)
 
 	return server.wrap(mux), nil
@@ -275,6 +279,7 @@ type server struct {
 	allowedEmails  []string
 	oidc           *auth.Authenticator
 	tmdb           tmdbClient
+	syncController SyncController
 }
 
 // defaultSettingsReader builds the reader over the store when Options does not
@@ -308,11 +313,22 @@ func envOr(key, fallback string) string {
 }
 
 func (s *server) wrap(next http.Handler) http.Handler {
+	mux, isMux := next.(*http.ServeMux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.setCORS(w, r)
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return
+		}
+
+		// A path under /api that no real route claims is a 404, not an auth
+		// failure. Asking the mux first keeps a known route's auth behaviour
+		// intact while an unauthenticated typo does not look like a 401.
+		if isMux && isAPIPath(r.URL.Path) {
+			if _, pattern := mux.Handler(r); pattern == "" || pattern == "/" {
+				writeError(w, http.StatusNotFound, "not found")
+				return
+			}
 		}
 
 		identity := s.resolveIdentity(r)
@@ -335,6 +351,11 @@ func (s *server) wrap(next http.Handler) http.Handler {
 			"duration_ms", time.Since(start).Milliseconds(),
 		)
 	})
+}
+
+// isAPIPath reports whether a request belongs to the /api surface.
+func isAPIPath(path string) bool {
+	return path == "/api" || strings.HasPrefix(path, "/api/")
 }
 
 func (s *server) setCORS(w http.ResponseWriter, r *http.Request) {
@@ -622,10 +643,6 @@ func parseListItemsPath(r *http.Request) (string, string, bool) {
 		return "", "", false
 	}
 	return listType, listID, true
-}
-
-func (s *server) handleAPINotFound(w http.ResponseWriter, _ *http.Request) {
-	writeError(w, http.StatusNotFound, "not found")
 }
 
 func (s *server) internalError(w http.ResponseWriter, r *http.Request, operation string, err error) {

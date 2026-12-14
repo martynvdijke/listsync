@@ -7,9 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -23,9 +21,6 @@ type syncTestStore struct {
 	current     *store.CurrentSync
 	currentErr  error
 	clearStale  bool
-	endErr      error
-	ended       string
-	endStatus   *string
 	interval    float64
 	intervalErr error
 }
@@ -35,73 +30,63 @@ func (s *syncTestStore) CurrentSync(_ context.Context, clearStale bool) (*store.
 	return s.current, s.currentErr
 }
 
-func (s *syncTestStore) EndSync(_ context.Context, sessionID string, status *string) error {
-	s.ended = sessionID
-	s.endStatus = status
-	return s.endErr
-}
-
 func (s *syncTestStore) SyncInterval(context.Context) (float64, error) {
 	return s.interval, s.intervalErr
 }
 
-type syncFixture struct {
-	dataDir   string
-	now       time.Time
-	processes []listsyncProcess
-	info      map[int]processDetails
-	infoErr   map[int]error
-	signal    func(int, syscall.Signal) error
-	exists    func(int) bool
-	sleep     func(time.Duration)
-	signals   []sentSignal
-	pidAlive  bool
+// fakeSyncController records calls and returns configured errors. It never
+// touches a process or a signal.
+type fakeSyncController struct {
+	running   bool
+	sessionID string
+	syncType  string
+
+	triggerErr error
+	singleErr  error
+	cancelErr  error
+
+	triggers int
+	singles  [][2]string
+	cancels  []string
 }
 
-type sentSignal struct {
-	pid int
-	sig syscall.Signal
+func (f *fakeSyncController) Trigger(context.Context) error {
+	f.triggers++
+	return f.triggerErr
 }
 
-func newSyncFixture(t *testing.T) *syncFixture {
+func (f *fakeSyncController) TriggerSingle(_ context.Context, listType, listID string) error {
+	f.singles = append(f.singles, [2]string{listType, listID})
+	return f.singleErr
+}
+
+func (f *fakeSyncController) Cancel(_ context.Context, jobID string) error {
+	f.cancels = append(f.cancels, jobID)
+	return f.cancelErr
+}
+
+func (f *fakeSyncController) Running() (bool, string, string) {
+	return f.running, f.sessionID, f.syncType
+}
+
+func stringPtr(value string) *string { return &value }
+
+func pinSyncClock(t *testing.T) time.Time {
 	t.Helper()
-	f := &syncFixture{
-		dataDir:  t.TempDir(),
-		now:      time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
-		info:     map[int]processDetails{},
-		infoErr:  map[int]error{},
-		pidAlive: true,
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	previous := syncControlNow
+	syncControlNow = func() time.Time { return now }
+	t.Cleanup(func() { syncControlNow = previous })
+	return now
+}
+
+func syncHandler(t *testing.T, st Store, ctrl SyncController) http.Handler {
+	t.Helper()
+	handler, err := New(st, Options{Sync: ctrl})
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
 	}
-	f.signal = func(pid int, sig syscall.Signal) error {
-		f.signals = append(f.signals, sentSignal{pid, sig})
-		return nil
-	}
-	f.exists = func(int) bool { return true }
-	f.sleep = func(time.Duration) {}
-	oldDir, oldNow := syncControlDataDir, syncControlNow
-	oldList, oldInfo := syncControlListProcesses, syncControlProcessInfo
-	oldSig, oldExists, oldSleep := syncControlSignal, syncControlProcessExists, syncControlSleep
-	syncControlDataDir = func() string { return f.dataDir }
-	syncControlNow = func() time.Time { return f.now }
-	syncControlListProcesses = func() []listsyncProcess { return f.processes }
-	syncControlProcessInfo = func(pid int) (processDetails, error) {
-		if err, ok := f.infoErr[pid]; ok {
-			return processDetails{}, err
-		}
-		return f.info[pid], nil
-	}
-	syncControlSignal = func(pid int, sig syscall.Signal) error { return f.signal(pid, sig) }
-	syncControlProcessExists = func(pid int) bool { return f.exists(pid) }
-	syncControlSleep = func(d time.Duration) { f.sleep(d) }
-	t.Cleanup(func() {
-		syncControlDataDir, syncControlNow = oldDir, oldNow
-		syncControlListProcesses, syncControlProcessInfo = oldList, oldInfo
-		syncControlSignal, syncControlProcessExists, syncControlSleep = oldSig, oldExists, oldSleep
-		for _, key := range []string{"SINGLE_LIST_SYNC", "SINGLE_LIST_TYPE", "SINGLE_LIST_ID"} {
-			_ = os.Unsetenv(key)
-		}
-	})
-	return f
+	return handler
 }
 
 func syncRequest(t *testing.T, handler http.Handler, method, target, body string) *httptest.ResponseRecorder {
@@ -113,22 +98,9 @@ func syncRequest(t *testing.T, handler http.Handler, method, target, body string
 	return recorder
 }
 
-func readJSONFile(t *testing.T, path string) map[string]any {
-	t.Helper()
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("read %s: %v", path, err)
-	}
-	var data map[string]any
-	if err := json.Unmarshal(raw, &data); err != nil {
-		t.Fatalf("decode %s: %v", path, err)
-	}
-	return data
-}
-
-func TestSyncTriggerNoProcesses(t *testing.T) {
-	newSyncFixture(t)
-	handler := seerrHandler(t, &syncTestStore{}, nil)
+func TestSyncTriggerNoController(t *testing.T) {
+	pinSyncClock(t)
+	handler := syncHandler(t, &syncTestStore{}, nil)
 
 	recorder := syncRequest(t, handler, http.MethodPost, "/api/sync/trigger", "{}")
 	if recorder.Code != http.StatusNotFound {
@@ -140,167 +112,101 @@ func TestSyncTriggerNoProcesses(t *testing.T) {
 	}
 }
 
-func TestSyncTriggerSingleWritesFiles(t *testing.T) {
-	f := newSyncFixture(t)
-	f.processes = []listsyncProcess{{PID: 4242, Cmdline: []string{"python", "-m", "list_sync"}, Status: "sleeping"}}
-	// A stale pause must be cleared by a manual trigger.
-	writeCancelRequests(f.dataDir, cancelRequests{"pause_until": "2026-01-01T00:00:00"})
+func TestSyncTriggerInProcess(t *testing.T) {
+	pinSyncClock(t)
+	ctrl := &fakeSyncController{}
+	handler := syncHandler(t, &syncTestStore{}, ctrl)
 
-	handler := seerrHandler(t, &syncTestStore{}, nil)
+	recorder := syncRequest(t, handler, http.MethodPost, "/api/sync/trigger", "{}")
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	body := seerrDecode(t, recorder)
+	if body["success"] != true || body["sync_type"] != "all" ||
+		body["message"] != "Manual all sync triggered successfully" ||
+		body["method"] != "in-process" || body["note"] != "Sync runs in this process" ||
+		body["target_list"] != nil || body["timestamp"] != "2026-01-02T03:04:05" {
+		t.Fatalf("body = %#v", body)
+	}
+	signals, ok := body["signals_sent"].([]any)
+	if !ok || len(signals) != 0 {
+		t.Fatalf("signals_sent = %#v, want an empty array", body["signals_sent"])
+	}
+	if value, present := body["errors"]; !present || value != nil {
+		t.Fatalf("errors = %#v (present %v), want explicit null", value, present)
+	}
+	if ctrl.triggers != 1 || len(ctrl.singles) != 0 {
+		t.Fatalf("triggers=%d singles=%v", ctrl.triggers, ctrl.singles)
+	}
+}
+
+func TestSyncTriggerSingleInProcess(t *testing.T) {
+	pinSyncClock(t)
+	ctrl := &fakeSyncController{}
+	handler := syncHandler(t, &syncTestStore{}, ctrl)
+
 	recorder := syncRequest(t, handler, http.MethodPost, "/api/sync/trigger",
 		`{"list_type":"imdb","list_id":"ls123"}`)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
 	}
-
 	body := seerrDecode(t, recorder)
 	if body["success"] != true || body["sync_type"] != "single" ||
-		body["message"] != "Manual single sync triggered successfully for 1 process(es)" ||
-		body["method"] != "file_based" ||
-		body["note"] != "Sync should start immediately if ListSync is running in automated mode" ||
-		body["timestamp"] != "2026-01-02T03:04:05" {
+		body["method"] != "in-process" ||
+		body["message"] != "Manual single sync triggered successfully" {
 		t.Fatalf("body = %#v", body)
 	}
 	target, _ := body["target_list"].(map[string]any)
 	if target["list_type"] != "imdb" || target["list_id"] != "ls123" {
 		t.Fatalf("target_list = %#v", body["target_list"])
 	}
-	signals, _ := body["signals_sent"].([]any)
-	if len(signals) != 1 {
+	if len(ctrl.singles) != 1 || ctrl.singles[0] != [2]string{"imdb", "ls123"} || ctrl.triggers != 0 {
+		t.Fatalf("singles=%v triggers=%d", ctrl.singles, ctrl.triggers)
+	}
+	if signals, _ := body["signals_sent"].([]any); len(signals) != 0 {
 		t.Fatalf("signals_sent = %#v", body["signals_sent"])
-	}
-	sent := signals[0].(map[string]any)
-	if sent["pid"] != float64(4242) || sent["status"] != "signal_sent" {
-		t.Fatalf("signal = %#v", sent)
-	}
-	if cmds, _ := sent["cmdline"].([]any); len(cmds) != 3 || cmds[0] != "python" {
-		t.Fatalf("cmdline = %#v", sent["cmdline"])
-	}
-	if value, ok := body["errors"]; !ok || value != nil {
-		t.Fatalf("errors = %#v, want explicit null", body["errors"])
-	}
-	if len(f.signals) != 1 || f.signals[0] != (sentSignal{4242, syscall.SIGUSR1}) {
-		t.Fatalf("signals = %#v", f.signals)
-	}
-
-	entries, err := os.ReadDir(filepath.Join(f.dataDir, "sync_requests"))
-	if err != nil || len(entries) != 1 {
-		t.Fatalf("sync_requests entries = %#v, err %v", entries, err)
-	}
-	name := entries[0].Name()
-	if !strings.HasPrefix(name, "single_sync_20260102_030405_") || !strings.HasSuffix(name, ".json") {
-		t.Fatalf("request file name = %q", name)
-	}
-	requestData := readJSONFile(t, filepath.Join(f.dataDir, "sync_requests", name))
-	if requestData["list_type"] != "imdb" || requestData["list_id"] != "ls123" ||
-		requestData["timestamp"] != "2026-01-02T03:04:05" || requestData["requested_by"] != "web_ui" {
-		t.Fatalf("request data = %#v", requestData)
-	}
-	legacy := readJSONFile(t, filepath.Join(f.dataDir, "single_list_sync_request.json"))
-	if legacy["list_id"] != "ls123" {
-		t.Fatalf("legacy = %#v", legacy)
-	}
-	if _, ok := readCancelRequests(f.dataDir)["pause_until"]; ok {
-		t.Fatalf("pause_until was not cleared")
-	}
-	if os.Getenv("SINGLE_LIST_SYNC") != "true" || os.Getenv("SINGLE_LIST_ID") != "ls123" {
-		t.Fatalf("single-list environment fallbacks not set")
-	}
-}
-
-func TestSyncTriggerFullRemovesLegacy(t *testing.T) {
-	f := newSyncFixture(t)
-	f.processes = []listsyncProcess{{PID: 11, Cmdline: []string{"python", "list_sync"}, Status: "sleeping"}}
-	if err := writeJSONFile(filepath.Join(f.dataDir, "single_list_sync_request.json"), map[string]any{"list_id": "old"}); err != nil {
-		t.Fatalf("seed legacy: %v", err)
-	}
-
-	handler := seerrHandler(t, &syncTestStore{}, nil)
-	recorder := syncRequest(t, handler, http.MethodPost, "/api/sync/trigger", "")
-	body := seerrDecode(t, recorder)
-	if body["sync_type"] != "all" || body["method"] != "signal_only" || body["target_list"] != nil {
-		t.Fatalf("body = %#v", body)
-	}
-	if _, err := os.Stat(filepath.Join(f.dataDir, "single_list_sync_request.json")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("legacy request file still exists (err %v)", err)
-	}
-	if len(f.signals) != 1 || f.signals[0].sig != syscall.SIGUSR1 {
-		t.Fatalf("signals = %#v", f.signals)
 	}
 }
 
 func TestSyncTriggerNestedSingle(t *testing.T) {
-	f := newSyncFixture(t)
-	f.processes = []listsyncProcess{{PID: 7, Cmdline: []string{"python", "list_sync"}}}
-	handler := seerrHandler(t, &syncTestStore{}, nil)
+	pinSyncClock(t)
+	ctrl := &fakeSyncController{}
+	handler := syncHandler(t, &syncTestStore{}, ctrl)
 
 	recorder := syncRequest(t, handler, http.MethodPost, "/api/sync/trigger",
 		`{"type":"single","list":{"list_type":"trakt","list_id":"trending"}}`)
 	body := seerrDecode(t, recorder)
-	if body["sync_type"] != "single" || body["method"] != "file_based" {
+	if body["sync_type"] != "single" {
 		t.Fatalf("body = %#v", body)
 	}
-	target := body["target_list"].(map[string]any)
-	if target["list_type"] != "trakt" {
-		t.Fatalf("target = %#v", target)
-	}
-	if _, err := os.Stat(filepath.Join(f.dataDir, "sync_requests")); err != nil {
-		t.Fatalf("request dir missing: %v", err)
+	if len(ctrl.singles) != 1 || ctrl.singles[0] != [2]string{"trakt", "trending"} {
+		t.Fatalf("singles = %#v", ctrl.singles)
 	}
 }
 
-func TestSyncTriggerPartialSignalFailure(t *testing.T) {
-	f := newSyncFixture(t)
-	f.processes = []listsyncProcess{
-		{PID: 1, Cmdline: []string{"python", "list_sync"}},
-		{PID: 2, Cmdline: []string{"python", "list_sync"}},
-	}
-	f.signal = func(pid int, sig syscall.Signal) error {
-		f.signals = append(f.signals, sentSignal{pid, sig})
-		if pid == 2 {
-			return syscall.ESRCH
-		}
-		return nil
-	}
+func TestSyncTriggerRefusedWhileRunning(t *testing.T) {
+	pinSyncClock(t)
+	ctrl := &fakeSyncController{triggerErr: errors.New("a sync is already running")}
+	handler := syncHandler(t, &syncTestStore{}, ctrl)
 
-	handler := seerrHandler(t, &syncTestStore{}, nil)
 	recorder := syncRequest(t, handler, http.MethodPost, "/api/sync/trigger", "{}")
 	if recorder.Code != http.StatusOK {
-		t.Fatalf("status = %d", recorder.Code)
+		t.Fatalf("status = %d, want 200 refusal", recorder.Code)
 	}
 	body := seerrDecode(t, recorder)
-	signals, _ := body["signals_sent"].([]any)
-	errs, _ := body["errors"].([]any)
-	if len(signals) != 1 || len(errs) != 1 {
-		t.Fatalf("signals/errors = %#v / %#v", body["signals_sent"], body["errors"])
+	if body["success"] != false || body["message"] != "a sync is already running" ||
+		body["method"] != "in-process" {
+		t.Fatalf("body = %#v", body)
 	}
-	entry := errs[0].(map[string]any)
-	if entry["pid"] != float64(2) || entry["error"] != "Process not found (may have exited)" {
-		t.Fatalf("error entry = %#v", entry)
-	}
-}
-
-func TestSyncTriggerAllSignalsFail(t *testing.T) {
-	f := newSyncFixture(t)
-	f.processes = []listsyncProcess{{PID: 3, Cmdline: []string{"python", "list_sync"}}}
-	f.signal = func(int, syscall.Signal) error { return syscall.ESRCH }
-
-	handler := seerrHandler(t, &syncTestStore{}, nil)
-	recorder := syncRequest(t, handler, http.MethodPost, "/api/sync/trigger", "{}")
-	if recorder.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want 500", recorder.Code)
-	}
-	body := seerrDecode(t, recorder)
-	detail, _ := body["detail"].(string)
-	if !strings.HasPrefix(detail, "Failed to send signals to any ListSync process:") {
-		t.Fatalf("detail = %#v", body["detail"])
+	if signals, _ := body["signals_sent"].([]any); len(signals) != 0 {
+		t.Fatalf("signals_sent = %#v", body["signals_sent"])
 	}
 }
 
 func TestSyncSingleDelegatesToTrigger(t *testing.T) {
-	f := newSyncFixture(t)
-	f.processes = []listsyncProcess{{PID: 5, Cmdline: []string{"python", "list_sync"}}}
-	handler := seerrHandler(t, &syncTestStore{}, nil)
+	pinSyncClock(t)
+	ctrl := &fakeSyncController{}
+	handler := syncHandler(t, &syncTestStore{}, ctrl)
 
 	recorder := syncRequest(t, handler, http.MethodPost, "/api/sync/single",
 		`{"list_type":"imdb","list_id":"ls9"}`)
@@ -308,79 +214,73 @@ func TestSyncSingleDelegatesToTrigger(t *testing.T) {
 	if recorder.Code != http.StatusOK || body["sync_type"] != "single" {
 		t.Fatalf("code = %d, body = %#v", recorder.Code, body)
 	}
+	if len(ctrl.singles) != 1 || ctrl.singles[0] != [2]string{"imdb", "ls9"} {
+		t.Fatalf("singles = %#v", ctrl.singles)
+	}
 }
 
-func TestSyncStatus(t *testing.T) {
-	f := newSyncFixture(t)
-	f.processes = []listsyncProcess{
-		{PID: 10, Cmdline: []string{"python", "list_sync"}, Status: "sleeping", Created: "2026-01-02T00:00:00"},
-		{PID: 20, Cmdline: []string{"python", "listsync"}, Status: "running"},
-	}
-	f.info[10] = processDetails{Status: "sleeping", MemoryPercent: 1.5, CPUPercent: 0.25}
-	f.infoErr[20] = errors.New("process gone")
+func TestSyncStatusNoController(t *testing.T) {
+	pinSyncClock(t)
+	handler := syncHandler(t, &syncTestStore{}, nil)
 
-	handler := seerrHandler(t, &syncTestStore{}, nil)
 	recorder := syncRequest(t, handler, http.MethodGet, "/api/sync/status", "")
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d", recorder.Code)
 	}
 	body := seerrDecode(t, recorder)
-	if body["processes_found"] != float64(2) || body["can_trigger_sync"] != true ||
-		body["sync_method"] != "signal" || body["timestamp"] != "2026-01-02T03:04:05" {
+	if body["processes_found"] != float64(0) || body["can_trigger_sync"] != false ||
+		body["sync_method"] != "none" || body["timestamp"] != "2026-01-02T03:04:05" {
 		t.Fatalf("body = %#v", body)
 	}
-	processes := body["processes"].([]any)
-	first := processes[0].(map[string]any)
-	if first["pid"] != float64(10) || first["status"] != "sleeping" ||
-		first["memory_percent"] != 1.5 || first["cpu_percent"] != 0.25 ||
-		first["can_signal"] != true || first["created"] != "2026-01-02T00:00:00" {
-		t.Fatalf("first = %#v", first)
-	}
-	if cmds := first["cmdline"].([]any); len(cmds) != 2 {
-		t.Fatalf("cmdline = %#v", first["cmdline"])
-	}
-	second := processes[1].(map[string]any)
-	if second["status"] != "unknown" || second["can_signal"] != false || second["error"] != "process gone" {
-		t.Fatalf("second = %#v", second)
-	}
-	if _, ok := second["memory_percent"]; ok {
-		t.Fatalf("errored process should omit memory_percent: %#v", second)
-	}
-}
-
-func TestSyncStatusEmpty(t *testing.T) {
-	newSyncFixture(t)
-	handler := seerrHandler(t, &syncTestStore{}, nil)
-	body := seerrDecode(t, syncRequest(t, handler, http.MethodGet, "/api/sync/status", ""))
 	processes, ok := body["processes"].([]any)
 	if !ok || len(processes) != 0 {
 		t.Fatalf("processes = %#v, want empty array", body["processes"])
 	}
-	if body["can_trigger_sync"] != false || body["sync_method"] != "none" {
-		t.Fatalf("body = %#v", body)
-	}
 }
 
-func TestListsyncCmdlineFilter(t *testing.T) {
-	cases := []struct {
-		cmdline []string
-		want    bool
-	}{
-		{[]string{"python", "-m", "list_sync"}, true},
-		{[]string{"/usr/bin/python3", "listsync.py"}, true},
-		{[]string{"python", "api_server.py", "list_sync"}, false},
-		{[]string{"node", "list_sync"}, false},
-		{[]string{"python", "other.py"}, false},
-	}
-	for _, tc := range cases {
-		if got := isListsyncCmdline(tc.cmdline); got != tc.want {
-			t.Fatalf("isListsyncCmdline(%v) = %v, want %v", tc.cmdline, got, tc.want)
+func TestSyncStatusInProcessEngine(t *testing.T) {
+	pinSyncClock(t)
+	t.Run("idle", func(t *testing.T) {
+		ctrl := &fakeSyncController{running: false}
+		handler := syncHandler(t, &syncTestStore{}, ctrl)
+		body := seerrDecode(t, syncRequest(t, handler, http.MethodGet, "/api/sync/status", ""))
+
+		if body["processes_found"] != float64(1) || body["can_trigger_sync"] != true ||
+			body["sync_method"] != "in-process" {
+			t.Fatalf("body = %#v", body)
 		}
-	}
+		processes := body["processes"].([]any)
+		if len(processes) != 1 {
+			t.Fatalf("processes = %#v", body["processes"])
+		}
+		entry := processes[0].(map[string]any)
+		if entry["pid"] != float64(os.Getpid()) || entry["status"] != "idle" ||
+			entry["can_signal"] != false {
+			t.Fatalf("entry = %#v", entry)
+		}
+		cmdline, ok := entry["cmdline"].([]any)
+		if !ok || len(cmdline) == 0 || cmdline[0] != os.Args[0] {
+			t.Fatalf("cmdline = %#v, want honest os.Args", entry["cmdline"])
+		}
+	})
+
+	t.Run("running", func(t *testing.T) {
+		ctrl := &fakeSyncController{running: true, sessionID: "s1", syncType: "full"}
+		handler := syncHandler(t, &syncTestStore{}, ctrl)
+		body := seerrDecode(t, syncRequest(t, handler, http.MethodGet, "/api/sync/status", ""))
+
+		if body["can_trigger_sync"] != false || body["sync_method"] != "in-process" {
+			t.Fatalf("body = %#v", body)
+		}
+		entry := body["processes"].([]any)[0].(map[string]any)
+		if entry["status"] != "running" || entry["can_signal"] != false {
+			t.Fatalf("entry = %#v", entry)
+		}
+	})
 }
 
 func TestSyncStatusLive(t *testing.T) {
-	newSyncFixture(t)
+	pinSyncClock(t)
 	start := "2026-01-02 02:04:05"
 	pid := int64(77)
 	cases := []struct {
@@ -432,7 +332,7 @@ func TestSyncStatusLive(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			handler := seerrHandler(t, tc.store, nil)
+			handler := syncHandler(t, tc.store, nil)
 			recorder := syncRequest(t, handler, http.MethodGet, "/api/sync/status/live", "")
 			if recorder.Code != http.StatusOK {
 				t.Fatalf("status = %d, want 200", recorder.Code)
@@ -451,38 +351,34 @@ func TestSyncStatusLive(t *testing.T) {
 }
 
 func TestSyncCancelNotRunning(t *testing.T) {
-	newSyncFixture(t)
-	handler := seerrHandler(t, &syncTestStore{}, nil)
+	pinSyncClock(t)
 
-	recorder := syncRequest(t, handler, http.MethodPost, "/api/sync/job-9/cancel", "")
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("status = %d", recorder.Code)
-	}
-	body := seerrDecode(t, recorder)
-	if body["success"] != false || body["message"] != "No sync is currently running" ||
-		body["job_id"] != "job-9" || body["timestamp"] != "2026-01-02T03:04:05" {
-		t.Fatalf("body = %#v", body)
+	for _, tc := range []struct {
+		name string
+		ctrl SyncController
+	}{
+		{name: "no controller", ctrl: nil},
+		{name: "idle controller", ctrl: &fakeSyncController{running: false}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			handler := syncHandler(t, &syncTestStore{}, tc.ctrl)
+			recorder := syncRequest(t, handler, http.MethodPost, "/api/sync/job-9/cancel", "")
+			if recorder.Code != http.StatusOK {
+				t.Fatalf("status = %d", recorder.Code)
+			}
+			body := seerrDecode(t, recorder)
+			if body["success"] != false || body["message"] != "No sync is currently running" ||
+				body["job_id"] != "job-9" || body["timestamp"] != "2026-01-02T03:04:05" {
+				t.Fatalf("body = %#v", body)
+			}
+		})
 	}
 }
 
-func runningSyncStore() *syncTestStore {
-	pid := int64(100)
-	start := "2026-01-02 02:04:05"
-	return &syncTestStore{
-		current: &store.CurrentSync{
-			SessionID: "session-1", SyncType: "full", InProgress: true, StartTime: &start, PID: &pid,
-		},
-		interval: 2,
-	}
-}
-
-func TestSyncCancelSIGTERM(t *testing.T) {
-	f := newSyncFixture(t)
-	f.pidAlive = true
-	f.exists = func(int) bool { return f.pidAlive }
-	f.sleep = func(time.Duration) { f.pidAlive = false }
-	st := runningSyncStore()
-	handler := seerrHandler(t, st, nil)
+func TestSyncCancelRunning(t *testing.T) {
+	pinSyncClock(t)
+	ctrl := &fakeSyncController{running: true, sessionID: "session-1", syncType: "full"}
+	handler := syncHandler(t, &syncTestStore{interval: 2}, ctrl)
 
 	recorder := syncRequest(t, handler, http.MethodPost, "/api/sync/job-1/cancel", "")
 	if recorder.Code != http.StatusOK {
@@ -490,99 +386,59 @@ func TestSyncCancelSIGTERM(t *testing.T) {
 	}
 	body := seerrDecode(t, recorder)
 	if body["success"] != true || body["terminated"] != true ||
-		body["message"] != "Sync cancelled" || body["termination_method"] != "SIGTERM" ||
-		body["target_pid"] != float64(100) || body["session_id"] != "session-1" ||
+		body["message"] != "Sync cancelled" || body["termination_method"] != "in-process" ||
+		body["target_pid"] != nil || body["session_id"] != "session-1" ||
 		body["job_id"] != "job-1" || body["pause_until"] != "2026-01-02T05:04:05" {
 		t.Fatalf("body = %#v", body)
 	}
-	if len(f.signals) == 0 || f.signals[0].sig != syscall.SIGTERM {
-		t.Fatalf("signals = %#v", f.signals)
-	}
-	if st.ended != "session-1" || st.endStatus == nil || *st.endStatus != "cancelled" {
-		t.Fatalf("EndSync = %q/%#v", st.ended, st.endStatus)
-	}
-	data := readCancelRequests(f.dataDir)
-	if _, ok := data["session-1"]; ok {
-		t.Fatalf("cancel flag was not cleared: %#v", data)
-	}
-	if data["pause_until"] != "2026-01-02T05:04:05" {
-		t.Fatalf("pause_until = %#v", data["pause_until"])
+	if len(ctrl.cancels) != 1 || ctrl.cancels[0] != "job-1" {
+		t.Fatalf("cancels = %#v", ctrl.cancels)
 	}
 }
 
-func TestSyncCancelEscalatesToSIGKILL(t *testing.T) {
-	f := newSyncFixture(t)
-	f.exists = func(int) bool { return f.pidAlive }
-	f.signal = func(pid int, sig syscall.Signal) error {
-		f.signals = append(f.signals, sentSignal{pid, sig})
-		if sig == syscall.SIGKILL {
-			f.pidAlive = false
-		}
-		return nil
-	}
-	st := runningSyncStore()
-	handler := seerrHandler(t, st, nil)
+func TestSyncCancelControllerError(t *testing.T) {
+	pinSyncClock(t)
+	ctrl := &fakeSyncController{running: true, sessionID: "s", cancelErr: errors.New("cannot cancel")}
+	handler := syncHandler(t, &syncTestStore{interval: 1}, ctrl)
 
 	recorder := syncRequest(t, handler, http.MethodPost, "/api/sync/job-2/cancel", "")
-	body := seerrDecode(t, recorder)
-	if body["terminated"] != true || body["termination_method"] != "SIGKILL" {
-		t.Fatalf("body = %#v", body)
-	}
-	if len(f.signals) != 2 || f.signals[0].sig != syscall.SIGTERM || f.signals[1].sig != syscall.SIGKILL {
-		t.Fatalf("signals = %#v", f.signals)
-	}
-}
-
-func TestSyncCancelEndSyncError(t *testing.T) {
-	f := newSyncFixture(t)
-	f.sleep = func(time.Duration) { f.pidAlive = false }
-	f.exists = func(int) bool { return f.pidAlive }
-	st := runningSyncStore()
-	st.endErr = errors.New("db down")
-	handler := seerrHandler(t, st, nil)
-
-	recorder := syncRequest(t, handler, http.MethodPost, "/api/sync/job-3/cancel", "")
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", recorder.Code)
 	}
 	body := seerrDecode(t, recorder)
-	if body["success"] != true || body["terminated"] != true || body["pause_until"] != nil {
+	if body["success"] != false || body["message"] != "cannot cancel" {
 		t.Fatalf("body = %#v", body)
 	}
-	// Python skips clearing the flag when end_sync_in_db raises.
-	if _, ok := readCancelRequests(f.dataDir)["session-1"]; !ok {
-		t.Fatalf("cancel flag should remain after EndSync failure")
+}
+
+func TestSyncCancelMinimumPause(t *testing.T) {
+	pinSyncClock(t)
+	ctrl := &fakeSyncController{running: true, sessionID: "s"}
+	// A zero/negative interval floors the pause at one hour.
+	handler := syncHandler(t, &syncTestStore{interval: 0}, ctrl)
+
+	body := seerrDecode(t, syncRequest(t, handler, http.MethodPost, "/api/sync/job-3/cancel", ""))
+	if body["pause_until"] != "2026-01-02T04:04:05" {
+		t.Fatalf("pause_until = %#v", body["pause_until"])
 	}
 }
 
-func TestSyncCancelStoreError(t *testing.T) {
-	newSyncFixture(t)
-	handler := seerrHandler(t, &syncTestStore{currentErr: errors.New("db down")}, nil)
+func TestSyncControlResponsesAreJSON(t *testing.T) {
+	pinSyncClock(t)
+	handler := syncHandler(t, &syncTestStore{}, &fakeSyncController{})
 
-	recorder := syncRequest(t, handler, http.MethodPost, "/api/sync/job-4/cancel", "")
-	if recorder.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want 500", recorder.Code)
-	}
-	if body := seerrDecode(t, recorder); body["detail"] != "Failed to cancel sync: db down" {
-		t.Fatalf("detail = %#v", body["detail"])
-	}
-}
-
-func TestSyncCancelFallsBackToDiscoveredPID(t *testing.T) {
-	f := newSyncFixture(t)
-	st := runningSyncStore()
-	st.current.PID = nil
-	f.processes = []listsyncProcess{{PID: 321, Cmdline: []string{"python", "list_sync"}}}
-	f.exists = func(pid int) bool { return pid == 321 }
-	f.sleep = func(time.Duration) { f.pidAlive = false }
-	f.exists = func(pid int) bool { return pid == 321 && f.pidAlive }
-	handler := seerrHandler(t, st, nil)
-
-	body := seerrDecode(t, syncRequest(t, handler, http.MethodPost, "/api/sync/job-5/cancel", ""))
-	if body["target_pid"] != float64(321) {
-		t.Fatalf("target_pid = %#v", body["target_pid"])
-	}
-	if len(f.signals) == 0 || f.signals[0].pid != 321 {
-		t.Fatalf("signals = %#v", f.signals)
+	for _, target := range []string{"/api/sync/trigger", "/api/sync/status"} {
+		method := http.MethodPost
+		if strings.HasSuffix(target, "/status") {
+			method = http.MethodGet
+		}
+		recorder := syncRequest(t, handler, method, target, "{}")
+		if got := recorder.Header().Get("Content-Type"); got != "application/json" {
+			t.Fatalf("%s content type = %q", target, got)
+		}
+		var body map[string]any
+		if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
+			t.Fatalf("%s decode: %v", target, err)
+		}
 	}
 }

@@ -82,11 +82,11 @@ API surface the Nuxt app calls. Every list provider is implemented in Go under
 | `GET /api/images/proxy` | Poster and avatar image cache and proxy |
 | `GET /api/timezone/supported` | Timezones the frontend can offer |
 | `GET /api/timezone/current` | The server's current timezone |
-| `POST /api/sync/trigger` | Ask the running sync loop to sync now |
+| `POST /api/sync/trigger` | Ask the in-process engine to sync now |
 | `POST /api/sync/single` | Same, for a single list |
-| `GET /api/sync/status` | Discovered ListSync worker processes |
+| `GET /api/sync/status` | In-process sync engine state |
 | `GET /api/sync/status/live` | Current sync session and its duration |
-| `POST /api/sync/{job_id}/cancel` | Cancel the running sync |
+| `POST /api/sync/{job_id}/cancel` | Cancel the running in-process sync |
 | everything else under `/api/**` | JSON 404 (`{"detail":"not found"}`) |
 
 The list-items route accepts full list URLs encoded as one path segment, the
@@ -250,9 +250,9 @@ docker build -t listsync:dev .
 ```
 
 The root `Dockerfile` builds the Nuxt static export, embeds it in the Go binary
-and runs that binary as the only program under supervisor. The image is one
-HTTP origin on 4222 and contains CA certificates, tzdata, curl (for the
-healthcheck) and supervisor; there is no Python, Node or browser.
+and runs that binary directly as the container's single foreground process. The
+image is one HTTP origin on 4222 and contains only CA certificates, tzdata and
+curl (for the healthcheck); there is no Python, Node, browser or supervisor.
 
 `backend/Dockerfile` builds the same binary alone on distroless for testing the
 Go process without the frontend.

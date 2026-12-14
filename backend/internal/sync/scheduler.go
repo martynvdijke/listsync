@@ -1,18 +1,18 @@
 package sync
 
-// Scheduler: the automated sync loop and the cross-process request protocol.
+// Scheduler: the automated sync loop and its request queue.
 //
 // Ports automated_sync/perform_sync from list_sync/main.py. The request files
-// are the same ones internal/api/sync_control.go writes (and Python reads), so
-// either binary can hand a single-list sync to the other:
+// are written and read by this process only: Trigger/TriggerSingle hand work to
+// the loop instead of signalling another binary.
 //
 //	<data>/sync_requests/single_sync_<ts>_<suffix>.json  {"list_type","list_id",...}
 //	<data>/single_list_sync_request.json                 legacy form
 //	<data>/cancel_requests.json                          session -> {"cancel_requested":true}
 //	                                                     plus a top-level "pause_until" string
 //
-// Nothing here signals processes: Trigger/TriggerSingle are in-process, and
-// the file scan picks up work from other processes.
+// Nothing here signals processes: there is no separate worker, and Cancel
+// cancels the in-process run's context.
 
 import (
 	"context"
@@ -26,7 +26,16 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"time"
+)
+
+// Errors returned by the controller-facing methods.
+var (
+	// ErrAlreadyRunning is returned when a trigger arrives during a run.
+	ErrAlreadyRunning = errors.New("a sync is already running")
+	// ErrNoRun is returned when a cancel arrives without an in-flight run.
+	ErrNoRun = errors.New("no sync is currently running")
 )
 
 // SchedulerOptions configures the automated loop.
@@ -48,6 +57,11 @@ type SchedulerOptions struct {
 	// change takes effect without restarting the process. On error the
 	// scheduler logs and falls back to RunOptions.
 	FreshRunOptions func(ctx context.Context) (RunOptions, error)
+
+	// PauseInterval, when set, resolves the post-cancel pause from the raw
+	// configured interval (0 means "use the minimum"). Nil falls back to
+	// FreshInterval and then Interval.
+	PauseInterval func(ctx context.Context) (time.Duration, error)
 }
 
 // Scheduler runs full syncs on a timer or trigger and processes queued
@@ -62,6 +76,11 @@ type Scheduler struct {
 	wake  chan struct{}
 	now   func() time.Time
 	sleep func(ctx context.Context, d time.Duration) error
+
+	// mu guards runCancel, the cancel function of the in-flight run. It is nil
+	// between runs, so the running check itself never needs a database read.
+	mu        sync.Mutex
+	runCancel context.CancelFunc
 }
 
 // NewScheduler builds a Scheduler.
@@ -144,22 +163,116 @@ func (s *Scheduler) Run(ctx context.Context) error {
 	}
 }
 
-// Trigger requests an immediate run. It never blocks and coalesces with an
-// already-pending wake-up.
-func (s *Scheduler) Trigger() {
+// Trigger requests an immediate full sync. It refuses while a run is in
+// progress so the API can report success:false instead of queueing silently.
+func (s *Scheduler) Trigger(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if s.isRunning() {
+		return ErrAlreadyRunning
+	}
+	s.wakeNow()
+	return nil
+}
+
+// TriggerSingle queues one list for an immediate sync using the same request
+// file the scheduler processes, then wakes the loop.
+func (s *Scheduler) TriggerSingle(ctx context.Context, listType, listID string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if s.isRunning() {
+		return ErrAlreadyRunning
+	}
+	if err := s.writeRequestFile(ListRef{ListType: listType, ListID: listID}); err != nil {
+		return fmt.Errorf("write sync request: %w", err)
+	}
+	s.wakeNow()
+	return nil
+}
+
+// Cancel cancels the in-flight run's context. The session code notices and
+// records EndSync("cancelled") with the results it already has; this method
+// never writes sync_history. It then pauses the scheduler for the configured
+// interval (minimum one hour), matching the retired Python cancel path.
+func (s *Scheduler) Cancel(ctx context.Context, jobID string) error {
+	s.mu.Lock()
+	cancel := s.runCancel
+	s.mu.Unlock()
+	if cancel == nil {
+		return ErrNoRun
+	}
+	s.logger.Info("sync cancellation requested", "job_id", jobID)
+	cancel()
+	s.pauseAfterCancel(ctx)
+	return nil
+}
+
+// Running reports the in-process run. The session id and sync type come from
+// the current session row; they stay empty when the store has no row yet.
+func (s *Scheduler) Running() (bool, string, string) {
+	if !s.isRunning() {
+		return false, "", ""
+	}
+	current, err := s.st.CurrentSync(context.Background(), false)
+	if err != nil || current == nil {
+		return true, "", ""
+	}
+	return true, current.SessionID, current.SyncType
+}
+
+// isRunning reports whether a run is in flight.
+func (s *Scheduler) isRunning() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.runCancel != nil
+}
+
+// setRunCancel records the cancel function of the run that just started.
+func (s *Scheduler) setRunCancel(cancel context.CancelFunc) {
+	s.mu.Lock()
+	s.runCancel = cancel
+	s.mu.Unlock()
+}
+
+// clearRunCancel forgets the run's cancel function once it has finished.
+func (s *Scheduler) clearRunCancel() {
+	s.mu.Lock()
+	s.runCancel = nil
+	s.mu.Unlock()
+}
+
+// wakeNow wakes the loop without blocking if a wake is already pending.
+func (s *Scheduler) wakeNow() {
 	select {
 	case s.wake <- struct{}{}:
 	default:
 	}
 }
 
-// TriggerSingle queues one list for an immediate sync using the same request
-// file the API writes, then wakes the loop.
-func (s *Scheduler) TriggerSingle(list ListRef) {
-	if err := s.writeRequestFile(list); err != nil {
-		s.logger.Error("write sync request", "list", listKey(list), "error", err)
+// pauseAfterCancel applies the post-cancel pause: the configured interval,
+// never less than an hour.
+func (s *Scheduler) pauseAfterCancel(ctx context.Context) {
+	interval := s.opts.Interval
+	switch {
+	case s.opts.PauseInterval != nil:
+		if fresh, err := s.opts.PauseInterval(ctx); err != nil {
+			s.logger.Warn("read sync interval for cancellation pause", "error", err)
+		} else {
+			interval = fresh
+		}
+	case s.opts.FreshInterval != nil:
+		if fresh, err := s.opts.FreshInterval(ctx); err != nil {
+			s.logger.Warn("read sync interval for cancellation pause", "error", err)
+		} else {
+			interval = fresh
+		}
 	}
-	s.Trigger()
+	if interval < time.Hour {
+		interval = time.Hour
+	}
+	s.Pause(s.now().Add(interval))
 }
 
 // Pause records a pause-until timestamp in cancel_requests.json.
@@ -170,6 +283,8 @@ func (s *Scheduler) Pause(until time.Time) {
 }
 
 // runOnce is one perform_sync pass. forceFull skips the request-file scan.
+// The run gets its own cancellable context so Cancel can unwind it through the
+// session code's normal cancellation path.
 func (s *Scheduler) runOnce(ctx context.Context, forceFull bool) error {
 	if err := s.waitPause(ctx); err != nil {
 		return err
@@ -178,16 +293,23 @@ func (s *Scheduler) runOnce(ctx context.Context, forceFull bool) error {
 		return ctx.Err()
 	}
 
+	runCtx, cancel := context.WithCancel(ctx)
+	s.setRunCancel(cancel)
+	defer func() {
+		cancel()
+		s.clearRunCancel()
+	}()
+
 	if !forceFull {
 		queued := s.collectQueuedRequests()
 		if len(queued) > 0 {
 			s.logger.Info("processing queued sync requests", "count", len(queued))
 			for _, request := range queued {
-				if ctx.Err() != nil {
-					return ctx.Err()
+				if runCtx.Err() != nil {
+					return runCtx.Err()
 				}
 				s.logger.Debug("processing queued single list sync", "list", listKey(request.list))
-				if _, err := s.sessions.SyncSingleList(ctx, request.list, s.runOptions(ctx)); err != nil {
+				if _, err := s.sessions.SyncSingleList(runCtx, request.list, s.runOptions(runCtx)); err != nil {
 					s.logger.Error("queued single list sync failed", "list", listKey(request.list), "error", err)
 				}
 				s.removeRequest(request.file)
@@ -196,7 +318,7 @@ func (s *Scheduler) runOnce(ctx context.Context, forceFull bool) error {
 		}
 	}
 
-	_, err := s.sessions.RunSync(ctx, s.runOptions(ctx))
+	_, err := s.sessions.RunSync(runCtx, s.runOptions(runCtx))
 	return err
 }
 

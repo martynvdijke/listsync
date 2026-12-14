@@ -78,8 +78,6 @@ services:
       - ./data:/usr/src/app/data
       # Mount environment file
       - ./.env:/usr/src/app/.env
-      # Optional: Mount logs for debugging
-      - ./logs:/var/log/supervisor
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:4222/api/system/health"]
@@ -89,4 +87,4 @@ services:
       start_period: 60s
     # Note: Complete ListSync application with:
     # - Go service serving the API, the embedded frontend and the sync engine
-    # All managed by supervisor for reliability
+    # Runs as one foreground process; no supervisor or process manager.

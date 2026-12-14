@@ -66,7 +66,9 @@ func TestSchedulerTriggerRunsImmediateSync(t *testing.T) {
 	go func() { done <- scheduler.Run(ctx) }()
 
 	waitFor(t, "initial sync", func() bool { return st.startCount() >= 1 })
-	scheduler.Trigger()
+	if err := scheduler.Trigger(context.Background()); err != nil {
+		t.Fatalf("Trigger: %v", err)
+	}
 	waitFor(t, "triggered sync", func() bool { return st.startCount() >= 2 })
 
 	cancel()
@@ -218,7 +220,9 @@ func TestTriggerSingleWritesAndRunsRequest(t *testing.T) {
 	st, fetch, _, scheduler, dir := schedulerHarness(t)
 	fetch.items["imdb:a"] = []Item{movieItemWithID("A")}
 
-	scheduler.TriggerSingle(ListRef{ListType: "imdb", ListID: "a"})
+	if err := scheduler.TriggerSingle(context.Background(), "imdb", "a"); err != nil {
+		t.Fatalf("TriggerSingle: %v", err)
+	}
 
 	entries, err := os.ReadDir(filepath.Join(dir, "sync_requests"))
 	if err != nil || len(entries) != 1 {
@@ -385,7 +389,9 @@ func TestFreshRunOptionsReachSecondFullRun(t *testing.T) {
 	go func() { done <- scheduler.Run(ctx) }()
 
 	waitFor(t, "initial full sync", func() bool { return st.startCount() >= 1 })
-	scheduler.Trigger()
+	if err := scheduler.Trigger(context.Background()); err != nil {
+		t.Fatalf("Trigger: %v", err)
+	}
 	waitFor(t, "second full sync", func() bool { return st.startCount() >= 2 })
 	cancel()
 	<-done
@@ -463,7 +469,9 @@ func TestFreshRunOptionsErrorFallsBackAndKeepsLooping(t *testing.T) {
 	go func() { done <- scheduler.Run(ctx) }()
 
 	waitFor(t, "initial full sync with the static fallback", func() bool { return st.startCount() >= 1 })
-	scheduler.Trigger()
+	if err := scheduler.Trigger(context.Background()); err != nil {
+		t.Fatalf("Trigger: %v", err)
+	}
 	waitFor(t, "a second run after the fresh-options error", func() bool { return st.startCount() >= 2 })
 	cancel()
 	<-done
@@ -476,4 +484,132 @@ func TestFreshRunOptionsErrorFallsBackAndKeepsLooping(t *testing.T) {
 	if !strings.Contains(buffer.String(), "using static defaults") {
 		t.Errorf("log = %q, want the fallback warning", buffer.String())
 	}
+}
+
+// --- in-process controller (appended) ---
+
+// TestSchedulerCancelUnwindsRun proves Cancel cancels the run's context: the
+// session records EndSync("cancelled"), the item already processed stays, and
+// the scheduler is paused for the configured interval (one hour here).
+func TestSchedulerCancelUnwindsRun(t *testing.T) {
+	dir := t.TempDir()
+	st := newFakeSessionStore()
+	fetch := newFakeFetch()
+	fetch.items["imdb:a"] = []Item{movieItemWithID("A"), movieItemWithID("B"), movieItemWithID("C")}
+
+	var calls atomic.Int32
+	var closed atomic.Bool
+	started := make(chan struct{})
+	media := &fakeMedia{byIDFn: func(ctx context.Context, _ int, _ string) (*seerr.MediaMatch, error) {
+		if calls.Add(1) == 1 {
+			return match(10, "movie"), nil
+		}
+		if closed.CompareAndSwap(false, true) {
+			close(started)
+		}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}}
+	itemStore := newFakeStore()
+	sessions := NewSessions(st, newProcessor(media, &fakeMetadata{}, itemStore), fetch.fetch, NoopNotifier{}, testLogger())
+	sessions.heartbeatInterval = time.Hour
+	sessions.SetListSource(fakeListSource{lists: []ListRef{{ListType: "imdb", ListID: "a"}}})
+	scheduler := NewScheduler(sessions, st, SchedulerOptions{
+		Interval: time.Hour,
+		DataDir:  dir,
+		Logger:   testLogger(),
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- scheduler.Run(ctx) }()
+
+	<-started
+	if running, _, _ := scheduler.Running(); !running {
+		t.Fatal("Running() = false during a run")
+	}
+	if err := scheduler.Trigger(context.Background()); !errors.Is(err, ErrAlreadyRunning) {
+		t.Fatalf("Trigger during run = %v, want ErrAlreadyRunning", err)
+	}
+	if err := scheduler.TriggerSingle(context.Background(), "imdb", "a"); !errors.Is(err, ErrAlreadyRunning) {
+		t.Fatalf("TriggerSingle during run = %v, want ErrAlreadyRunning", err)
+	}
+
+	if err := scheduler.Cancel(context.Background(), "job-1"); err != nil {
+		t.Fatalf("Cancel: %v", err)
+	}
+	waitFor(t, "cancelled end status", func() bool {
+		for _, status := range st.endStatuses() {
+			if status == "cancelled" {
+				return true
+			}
+		}
+		return false
+	})
+	if st.cancelCount() == 0 {
+		t.Fatal("CancelSync was never called")
+	}
+	if len(itemStore.adds) == 0 {
+		t.Fatal("the item processed before the cancel was not kept")
+	}
+	waitFor(t, "Running false after unwind", func() bool {
+		running, _, _ := scheduler.Running()
+		return !running
+	})
+
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run returned %v, want context.Canceled", err)
+	}
+
+	raw, ok := scheduler.readCancelFile()["pause_until"].(string)
+	if !ok {
+		t.Fatal("cancel did not write pause_until")
+	}
+	until, err := parsePause(raw)
+	if err != nil {
+		t.Fatalf("parsePause(%q): %v", raw, err)
+	}
+	if remaining := time.Until(until); remaining < 59*time.Minute || remaining > 61*time.Minute {
+		t.Fatalf("pause remaining = %v, want about one hour", remaining)
+	}
+}
+
+// TestSchedulerCancelWithoutRun returns ErrNoRun and leaves the pause alone.
+func TestSchedulerCancelWithoutRun(t *testing.T) {
+	_, _, _, scheduler, _ := schedulerHarness(t)
+
+	if err := scheduler.Cancel(context.Background(), "job-2"); !errors.Is(err, ErrNoRun) {
+		t.Fatalf("Cancel = %v, want ErrNoRun", err)
+	}
+	if data := scheduler.readCancelFile(); len(data) != 0 {
+		t.Fatalf("cancel_requests.json = %#v, want untouched", data)
+	}
+}
+
+// TestSchedulerRunningIdle reports the idle state before any run.
+func TestSchedulerRunningIdle(t *testing.T) {
+	_, _, _, scheduler, _ := schedulerHarness(t)
+	if running, sessionID, syncType := scheduler.Running(); running || sessionID != "" || syncType != "" {
+		t.Fatalf("Running() = %v/%q/%q, want idle", running, sessionID, syncType)
+	}
+}
+
+// TestSchedulerTriggerDeliversWake confirms a successful trigger starts a run.
+func TestSchedulerTriggerDeliversWake(t *testing.T) {
+	st, fetch, sessions, scheduler, _ := schedulerHarness(t)
+	fetch.items["imdb:a"] = []Item{movieItemWithID("A")}
+	sessions.SetListSource(fakeListSource{lists: []ListRef{{ListType: "imdb", ListID: "a"}}})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- scheduler.Run(ctx) }()
+	waitFor(t, "initial sync", func() bool { return st.startCount() >= 1 })
+
+	if err := scheduler.Trigger(context.Background()); err != nil {
+		t.Fatalf("Trigger: %v", err)
+	}
+	waitFor(t, "triggered run", func() bool { return st.startCount() >= 2 })
+	cancel()
+	<-done
 }

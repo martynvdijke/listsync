@@ -57,6 +57,19 @@ func main() {
 		os.Exit(1)
 	}
 
+	// The sync engine is opt-in. It is built before the API so the API can hold
+	// its scheduler as the sync controller. It shares the signal context, so
+	// SIGINT/SIGTERM stops it and the HTTP server together; a fatal engine error
+	// is logged but never takes the API down.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	engine, _ := maybeStartEngine(ctx, cfg, db, logger)
+	var syncController api.SyncController
+	if engine != nil {
+		syncController = engine.SyncController()
+	}
+
 	handler, err := api.New(db, api.Options{
 		APIToken:       cfg.APIToken,
 		AllowedOrigins: cfg.AllowedOrigins,
@@ -67,6 +80,7 @@ func main() {
 		TrustedProxies: cfg.TrustedProxies,
 		OIDC:           cfg.OIDC,
 		TMDB:           metadataClient(context.Background(), cfg, db, logger),
+		Sync:           syncController,
 	})
 	if err != nil {
 		logger.Error("configure API", "error", err)
@@ -82,13 +96,8 @@ func main() {
 		IdleTimeout:       120 * time.Second,
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
-	// The sync engine is opt-in. It shares the signal context, so SIGINT/SIGTERM
-	// stops it and the HTTP server together; a fatal engine error is logged but
-	// never takes the API down.
-	engine, _ := maybeStartEngine(ctx, cfg, db, logger)
+	// The sync engine runs in a goroutine and shares the signal context, so
+	// SIGINT/SIGTERM stops it and the HTTP server together.
 	var engineDone chan struct{}
 	if engine != nil {
 		engineDone = make(chan struct{})

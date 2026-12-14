@@ -1,29 +1,29 @@
-<div class="layout layout--col layout--stretch gap">
+<div class="layout layout--col gap--large">
   {% if error %}
     <div class="item">
-      <span class="value value--small">Not connected</span>
+      <span class="value value--small lg:value--large">Not connected</span>
       <span class="label">Check the URL and API token in this plugin's settings.</span>
       <span class="label label--small">{{ error | truncate: 90 }}</span>
     </div>
   {% else %}
     <div class="item">
       <div class="content">
-        <span class="label">Sync status</span>
-        <span class="value value--large">{{ sync_status | default: "unknown" | capitalize }}</span>
+        <span class="label lg:label--large">Sync status</span>
+        <span class="value value--large lg:value--xxlarge">{{ sync_status | default: "unknown" | replace: "_", " " | capitalize }}</span>
       </div>
     </div>
     <div class="hr"></div>
     <div class="grid grid--cols-2">
       <div class="item">
         <div class="content">
-          <span class="label">Last sync</span>
-          <span class="value value--medium">{% if last_sync %}{{ last_sync | date: "%b %d, %H:%M" }}{% else %}Never{% endif %}</span>
+          <span class="label lg:label--large">Last sync</span>
+          <span class="value lg:value--xlarge">{% if last_sync %}{{ last_sync | date: "%b %d, %H:%M" }}{% else %}Never{% endif %}</span>
         </div>
       </div>
       <div class="item">
         <div class="content">
-          <span class="label">Next sync</span>
-          <span class="value value--medium">{% if next_sync %}{{ next_sync | date: "%b %d, %H:%M" }}{% else %}Not scheduled{% endif %}</span>
+          <span class="label lg:label--large">Next sync</span>
+          <span class="value lg:value--xlarge">{% if next_sync %}{{ next_sync | date: "%b %d, %H:%M" }}{% else %}Not scheduled{% endif %}</span>
         </div>
       </div>
     </div>
@@ -31,14 +31,14 @@
     <div class="grid grid--cols-2">
       <div class="item">
         <div class="content">
-          <span class="label">Database</span>
-          <span class="value value--small">{% if database %}Online{% else %}Offline{% endif %}</span>
+          <span class="label lg:label--large">Database</span>
+          <span class="value value--small lg:value--large">{% if database %}Online{% else %}Offline{% endif %}</span>
         </div>
       </div>
       <div class="item">
         <div class="content">
-          <span class="label">Process</span>
-          <span class="value value--small">{% if process %}Running{% else %}Down{% endif %}</span>
+          <span class="label lg:label--large">Process</span>
+          <span class="value value--small lg:value--large">{% if process %}Running{% else %}Down{% endif %}</span>
         </div>
       </div>
     </div>

@@ -1,3 +1,10 @@
+## [2.0.3](https://github.com/martynvdijke/listsync/compare/v2.0.2...v2.0.3) (2026-12-14)
+
+
+### Bug Fixes
+
+* run one in-process service in the container ([733720e](https://github.com/martynvdijke/listsync/commit/733720e10988590d48db0ac8cc663920f4d91046))
+
 ## [2.0.2](https://github.com/martynvdijke/listsync/compare/v2.0.1...v2.0.2) (2026-12-14)
 
 ## [2.0.1](https://github.com/martynvdijke/listsync/compare/v2.0.0...v2.0.1) (2026-12-13)

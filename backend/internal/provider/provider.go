@@ -64,6 +64,11 @@ type Options struct {
 	Settings   func(key string) string
 	TMDB       Metadata
 	DataDir    string
+	// BrowserWS is an optional Chrome DevTools Protocol WebSocket endpoint used
+	// as an IMDb fallback when the direct fetch is blocked by the WAF. Empty
+	// falls back to the IMDB_BROWSER_WS environment variable; both empty keep
+	// IMDb on the direct-HTTP-only path.
+	BrowserWS string
 }
 
 // setting reads a key through the injected getter, tolerating nil.

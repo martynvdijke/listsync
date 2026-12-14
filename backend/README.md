@@ -93,12 +93,16 @@ The list-items route accepts full list URLs encoded as one path segment, the
 same way the Nuxt client sends them (`%2F`). It parses the raw escaped path so a
 URL never gets split into multiple route segments.
 
-The providers run in Go under `internal/provider`: `imdb` (HTTP/JSON only, no
-browser), `trakt`, `trakt_special`, `anilist`, `simkl`, `stevenlu`, `tmdb` and
-`collections`. Letterboxd, MDBList, TVDB lists and IMDb's browser fallback are
-no longer supported because they require browser automation. `simkl` list
-fetching returns empty by design, because the Simkl API only exposes
-authenticated watchlists, not custom public lists.
+The providers run in Go under `internal/provider`: `imdb`, `trakt`,
+`trakt_special`, `anilist`, `simkl`, `stevenlu`, `tmdb` and `collections`.
+IMDb uses its public HTTP/JSON pages by default. When `IMDB_BROWSER_WS` points
+at a Chrome DevTools Protocol browser, a direct fetch blocked by IMDb's AWS WAF
+falls back to that browser: it renders the page with a desktop User-Agent, the
+challenge clears, and the existing embedded-JSON parser reads the result. The
+browser is external (nothing is bundled in this image), off by default, and one
+fetch is in flight at a time. Letterboxd, MDBList and TVDB lists are no longer
+supported. `simkl` list fetching returns empty by design, because the Simkl API
+only exposes authenticated watchlists, not custom public lists.
 
 The collections catalogue (`popular-collections-revised.json`) is read from the
 data directory or `$LISTS_SYNC_COLLECTIONS_FILE`; it is not embedded in the
@@ -179,6 +183,7 @@ separate Nuxt origin, proxy or Node runtime is involved.
 | `LISTS_SYNC_SESSION_KEY` / `NUXT_SESSION_PASSWORD` | unset | Cookie sealing key; required (≥32 chars) when OIDC is enabled |
 | `LISTS_SYNC_ENCRYPTION_KEY_FILE` | unset | Fernet key file; defaults to `.encryption_key` beside the database |
 | `LISTS_SYNC_COLLECTIONS_FILE` | unset | Collections catalogue; defaults to `popular-collections-revised.json` in the data directory |
+| `IMDB_BROWSER_WS` | unset | Optional CDP WebSocket browser (e.g. `ws://sockpuppetbrowser:3000/`) used only when IMDb's AWS WAF blocks the direct path; external to the image and off by default |
 
 ### Authentication and the single origin
 
@@ -279,6 +284,6 @@ The Go service is the only runtime:
   migrated is assumed to be current.
 - Syncs run in this process only. Do not run a second sync against the same
   database.
-- Letterboxd, MDBList, TVDB lists and IMDb's browser fallback are not available:
-  they require browser automation, which the Go service deliberately does not
-  ship. `simkl` list fetching returns empty by design.
+- Letterboxd, MDBList and TVDB lists are not available. IMDb's browser fallback
+  is opt-in and external: set `IMDB_BROWSER_WS` to a CDP WebSocket browser; the
+  image ships no browser itself. `simkl` list fetching returns empty by design.

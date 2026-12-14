@@ -31,6 +31,8 @@ services:
 
       # List Configuration (comma-separated)
       - IMDB_LISTS=${IMDB_LISTS:-}
+      # Optional: CDP browser for IMDb when AWS WAF blocks direct HTTP (not bundled).
+      # - IMDB_BROWSER_WS=ws://sockpuppetbrowser:3000/
       - TRAKT_LISTS=${TRAKT_LISTS:-}
       - LETTERBOXD_LISTS=${LETTERBOXD_LISTS:-}
       - ANILIST_LISTS=${ANILIST_LISTS:-}

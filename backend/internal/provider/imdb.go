@@ -31,13 +31,18 @@ import (
 //     fallback. Here an empty list is []sync.Item{} and a browser fallback
 //     becomes an error; callers see ErrImdbBlocked for bot checks.
 type IMDb struct {
-	http *http.Client
-	now  func() time.Time
+	http    *http.Client
+	now     func() time.Time
+	browser *imdbBrowser
 }
 
 // NewIMDb builds the imdb provider.
 func NewIMDb(opts Options) *IMDb {
-	return &IMDb{http: opts.client(imdbTimeout), now: time.Now}
+	provider := &IMDb{http: opts.client(imdbTimeout), now: time.Now}
+	if endpoint := browserEndpoint(opts.BrowserWS); endpoint != "" {
+		provider.browser = newIMDbBrowser(endpoint)
+	}
+	return provider
 }
 
 // Request constants, copied from the Python provider.
@@ -176,10 +181,14 @@ func (i *IMDb) Fetch(ctx context.Context, listID string) ([]sync.Item, error) {
 
 	now := i.now()
 	if remaining, cooling := imdbCoolingDown(now); cooling {
-		return nil, fmt.Errorf(
+		coolingErr := fmt.Errorf(
 			"%w: IMDb direct fetch is cooling down for %s after a bot challenge",
 			ErrImdbBlocked, remaining.Round(time.Second),
 		)
+		if i.browser != nil {
+			return i.fetchViaBrowser(ctx, url, coolingErr)
+		}
+		return nil, coolingErr
 	}
 
 	body, err := i.get(ctx, url)
@@ -190,6 +199,9 @@ func (i *IMDb) Fetch(ctx context.Context, listID string) ([]sync.Item, error) {
 		// Python backs off after every failed direct fetch, successful
 		// requests aside; preserve that so a blocked IP is not hammered.
 		imdbBlock(now)
+		if i.browser != nil && errors.Is(err, ErrImdbBlocked) {
+			return i.fetchViaBrowser(ctx, url, err)
+		}
 		return nil, err
 	}
 
@@ -209,6 +221,11 @@ func (i *IMDb) Fetch(ctx context.Context, listID string) ([]sync.Item, error) {
 		return nil, fmt.Errorf("IMDb direct fetch recovered no titles from %s", url)
 	}
 
+	return imdbItems(entries), nil
+}
+
+// imdbItems converts parsed entries to the sync pipeline's item shape.
+func imdbItems(entries []*imdbEntry) []sync.Item {
 	items := make([]sync.Item, 0, len(entries))
 	for _, entry := range entries {
 		items = append(items, sync.Item{
@@ -218,7 +235,7 @@ func (i *IMDb) Fetch(ctx context.Context, listID string) ([]sync.Item, error) {
 			IMDBID:    stringPtr(entry.imdbID),
 		})
 	}
-	return items, nil
+	return items
 }
 
 // get performs the one GET, applying the WAF and interstitial checks in the

@@ -11,10 +11,14 @@
 
         <!-- Modal Content -->
         <div
+          ref="dialogRef"
           :class="modalClasses"
-          class="relative z-10 w-full rounded-2xl glass-card shadow-2xl max-h-[90vh] overflow-hidden"
+          class="relative z-10 w-full rounded-2xl glass-card shadow-2xl max-h-[90vh] overflow-hidden focus:outline-none"
           role="dialog"
           aria-modal="true"
+          :aria-labelledby="titleId"
+          tabindex="-1"
+          @keydown="handleDialogKeydown"
         >
           <!-- Close Button -->
           <button
@@ -28,7 +32,7 @@
           </button>
 
           <!-- Header -->
-          <div v-if="$slots.header || title" class="border-b border-purple-500/10 px-4 sm:px-6 py-3 sm:py-4 pr-14">
+          <div v-if="$slots.header || title" :id="titleId" class="border-b border-purple-500/10 px-4 sm:px-6 py-3 sm:py-4 pr-14">
             <slot name="header">
               <h2 class="text-xl font-bold text-foreground">
                 {{ title }}
@@ -73,6 +77,70 @@ const emit = defineEmits<{
   close: []
 }>()
 
+const titleId = `modal-title-${Math.random().toString(36).slice(2, 9)}`
+const dialogRef = ref<HTMLElement | null>(null)
+let previouslyFocusedElement: HTMLElement | null = null
+
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not([disabled])',
+  'textarea:not([disabled])',
+  'input:not([disabled]):not([type="hidden"])',
+  'select:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(', ')
+
+const getFocusableElements = (): HTMLElement[] => {
+  if (!dialogRef.value) return []
+  return Array.from(dialogRef.value.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
+    .filter(el => el.offsetParent !== null || el === document.activeElement)
+}
+
+const focusInitialElement = () => {
+  const dialog = dialogRef.value
+  if (!dialog) return
+  const focusables = getFocusableElements()
+  if (focusables.length > 0) {
+    focusables[0].focus()
+  } else {
+    dialog.focus()
+  }
+}
+
+const restoreFocus = () => {
+  if (previouslyFocusedElement && previouslyFocusedElement.isConnected) {
+    previouslyFocusedElement.focus()
+  }
+  previouslyFocusedElement = null
+}
+
+const handleDialogKeydown = (event: KeyboardEvent) => {
+  if (event.key !== 'Tab') return
+  const dialog = dialogRef.value
+  if (!dialog) return
+
+  const focusables = getFocusableElements()
+  if (focusables.length === 0) {
+    event.preventDefault()
+    dialog.focus()
+    return
+  }
+
+  const first = focusables[0]
+  const last = focusables[focusables.length - 1]
+  const active = document.activeElement as HTMLElement | null
+
+  if (event.shiftKey) {
+    if (active === first || !dialog.contains(active)) {
+      event.preventDefault()
+      last.focus()
+    }
+  } else if (active === last || !dialog.contains(active)) {
+    event.preventDefault()
+    first.focus()
+  }
+}
+
 const close = () => {
   emit('update:modelValue', false)
   emit('close')
@@ -114,37 +182,42 @@ const bodyClasses = computed(() => {
   return 'px-4 sm:px-6 py-3 sm:py-4 max-h-[75vh] sm:max-h-[70vh] overflow-y-auto custom-scrollbar'
 })
 
-// Lock body scroll when modal is open
-watch(() => props.modelValue, (isOpen) => {
-  if (process.client) {
-    if (isOpen) {
-      document.body.style.overflow = 'hidden'
-    } else {
-      document.body.style.overflow = ''
-    }
+// Manage body scroll, initial focus, and focus restoration when modal opens/closes
+watch(() => props.modelValue, async (isOpen) => {
+  if (!process.client) return
+  if (isOpen) {
+    previouslyFocusedElement = document.activeElement as HTMLElement | null
+    document.body.style.overflow = 'hidden'
+    await nextTick()
+    focusInitialElement()
+  } else {
+    document.body.style.overflow = ''
+    restoreFocus()
+  }
+})
+
+const handleEsc = (e: KeyboardEvent) => {
+  if (e.key === 'Escape' && props.modelValue && props.closable) {
+    e.preventDefault()
+    close()
+  }
+}
+
+onMounted(() => {
+  if (!process.client) return
+  window.addEventListener('keydown', handleEsc)
+  if (props.modelValue) {
+    previouslyFocusedElement = document.activeElement as HTMLElement | null
+    document.body.style.overflow = 'hidden'
+    nextTick(() => focusInitialElement())
   }
 })
 
 // Cleanup on unmount
 onUnmounted(() => {
   if (process.client) {
+    window.removeEventListener('keydown', handleEsc)
     document.body.style.overflow = ''
-  }
-})
-
-// Handle ESC key
-onMounted(() => {
-  if (process.client) {
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && props.modelValue && props.closable) {
-        close()
-      }
-    }
-    window.addEventListener('keydown', handleEsc)
-    
-    onUnmounted(() => {
-      window.removeEventListener('keydown', handleEsc)
-    })
   }
 })
 </script>
@@ -200,4 +273,3 @@ onMounted(() => {
   background: rgba(139, 92, 246, 0.5);
 }
 </style>
-

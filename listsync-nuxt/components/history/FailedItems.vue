@@ -7,6 +7,7 @@
           <!-- Search -->
           <div>
             <Input
+              type="search"
               v-model="searchQuery"
               placeholder="Search failed items..."
               :icon="SearchIcon"
@@ -143,7 +144,7 @@
                       <XCircleIcon class="w-3 h-3 mr-1" />
                       Failed
                     </Badge>
-                    
+
                     <!-- List Source Link -->
                     <NuxtLink
                       v-if="item.list_name"
@@ -153,7 +154,7 @@
                       <ListIcon class="w-3 h-3 group-hover:scale-110 transition-transform" />
                       {{ formatListSource(item.list_name, item.source) }}
                     </NuxtLink>
-                    
+
                     <span class="text-xs text-muted-foreground flex items-center gap-1">
                       <ClockIcon class="w-3 h-3" />
                       {{ formatRelativeTime(item.failed_at) }}
@@ -297,11 +298,11 @@ const fetchItems = async () => {
   try {
     const api = useApiService()
     const response: any = await api.getFailedItems(currentPage.value, perPage.value)
-    
+
     items.value = response.items || []
     // Use filtered_count for accurate count after filters, or total_failures for all items
     totalItems.value = response.filtered_count || response.total_failures || response.total || 0
-    
+
     console.log(`Loaded ${items.value.length} failed items, total: ${totalItems.value}`)
   } catch (error) {
     console.error('Error fetching failed items:', error)
@@ -326,7 +327,7 @@ const retryItem = async (item: FailedItem) => {
   try {
     // Call retry API endpoint
     showSuccess('Retrying...', `Retrying "${item.title}"`)
-    
+
     // Remove from failed list after a delay (simulate success)
     setTimeout(() => {
       items.value = items.value.filter(i => i.id !== item.id)
@@ -344,7 +345,7 @@ const retryAll = async () => {
   isBulkRetrying.value = true
   try {
     showSuccess('Bulk Retry Started', `Retrying ${retryableCount.value} items...`)
-    
+
     // Simulate bulk retry
     setTimeout(() => {
       isBulkRetrying.value = false
@@ -383,14 +384,14 @@ const formatRelativeTime = (timestamp: string) => {
 // Format list source
 const formatListSource = (listName: string | undefined, source: string | undefined) => {
   if (!listName && !source) return 'Unknown List'
-  
+
   const sourcePrefix = source ? source.toUpperCase() : ''
   const cleanName = listName ? listName.replace(/_/g, ' ').replace(/-/g, ' ') : ''
-  
+
   if (sourcePrefix && cleanName) {
     return `${sourcePrefix}: ${cleanName}`
   }
-  
+
   return cleanName || sourcePrefix || 'Unknown List'
 }
 
@@ -399,4 +400,3 @@ onMounted(() => {
   fetchItems()
 })
 </script>
-

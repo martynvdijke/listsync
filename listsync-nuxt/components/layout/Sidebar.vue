@@ -4,9 +4,9 @@
     <div :class="['flex items-center border-b border-purple-500/20 py-6 transition-all duration-300', uiStore.sidebarCollapsed ? 'justify-center px-3' : 'justify-between px-6']">
       <NuxtLink to="/" class="flex items-center gap-3 text-foreground hover:text-purple-400 transition-colors">
         <div class="flex items-center justify-center w-12 h-12 rounded-lg bg-purple-500/20 overflow-hidden flex-shrink-0">
-          <img 
-            :src="logoImage" 
-            alt="ListSync Logo" 
+          <img
+            :src="logoImage"
+            alt="ListSync Logo"
             class="w-10 h-10 object-contain"
           />
         </div>
@@ -37,7 +37,7 @@
         <component :is="XIcon" :size="20" />
       </button>
     </div>
-    
+
     <!-- Expand Button (When Collapsed) -->
     <div v-if="!isMobile && uiStore.sidebarCollapsed" class="flex justify-center px-3 py-2">
       <button
@@ -197,6 +197,11 @@ const navigation = [
     icon: HistoryIcon,
   },
   {
+    label: 'History',
+    path: '/history',
+    icon: HistoryIcon,
+  },
+  {
     label: 'Live Logs',
     path: '/logs',
     icon: LogsIcon,
@@ -237,7 +242,7 @@ const sidebarClasses = computed(() => {
 const navItemClasses = (path: string) => {
   // Exact match for most pages, but handle special cases
   let isActive = route.path === path
-  
+
   // For root path, only match exactly
   if (path === '/') {
     isActive = route.path === '/'
@@ -247,7 +252,7 @@ const navItemClasses = (path: string) => {
   else {
     isActive = route.path === path
   }
-  
+
   const baseClasses = [
     'flex items-center gap-3 px-3 py-2.5 rounded-lg',
     'text-sm font-medium',
@@ -295,7 +300,7 @@ const syncStatusDotClass = computed(() => {
   const baseClasses = ['w-2 h-2 rounded-full']
   // Use syncStore for real-time sync status instead of systemStore
   const isRunning = syncStore.isSyncing || syncStore.liveSyncStatus?.is_running || false
-  
+
   if (isRunning) {
     baseClasses.push('bg-purple-500 animate-pulse')
   } else {
@@ -308,7 +313,7 @@ const syncStatusDotClass = computed(() => {
 const syncStatusText = computed(() => {
   // Use syncStore for real-time sync status instead of systemStore
   const isRunning = syncStore.isSyncing || syncStore.liveSyncStatus?.is_running || false
-  
+
   if (isRunning) {
     const syncType = syncStore.liveSyncStatus?.sync_type
     return syncType === 'single' ? 'Syncing list' : 'Syncing all'
@@ -319,7 +324,7 @@ const syncStatusText = computed(() => {
 
 const statusDotClass = computed(() => {
   const baseClasses = ['w-2 h-2 rounded-full']
-  
+
   if (systemStore.isHealthy) {
     baseClasses.push('bg-green-500 pulse-glow')
   } else {
@@ -356,7 +361,7 @@ onMounted(() => {
   checkMobile()
   if (process.client) {
     window.addEventListener('resize', checkMobile)
-    
+
     // Fetch system health
     systemStore.checkHealth()
     loadAuth()
@@ -369,4 +374,3 @@ onUnmounted(() => {
   }
 })
 </script>
-

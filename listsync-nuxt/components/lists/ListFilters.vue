@@ -6,6 +6,7 @@
         <!-- Search -->
         <div class="md:col-span-2">
           <Input
+              type="search"
             v-model="searchTerm"
             placeholder="Search lists by name or ID..."
             :icon="SearchIcon"
@@ -25,7 +26,7 @@
       <!-- Filter Chips Row -->
       <div class="flex flex-wrap items-center gap-2">
         <span class="text-[10px] text-muted-foreground font-medium uppercase tracking-wide">Filter by source:</span>
-        
+
         <button
           v-for="source in sources"
           :key="source.value"
@@ -120,8 +121,8 @@ const handleClearFilters = () => {
 // Get source count
 const getSourceCount = (source: string) => {
   if (source === 'all') return listsStore.totalLists
-  
-  return listsStore.lists.filter(list => 
+
+  return listsStore.lists.filter(list =>
     list.list_type.toLowerCase().includes(source.toLowerCase())
   ).length
 }
@@ -129,7 +130,7 @@ const getSourceCount = (source: string) => {
 // Get chip class based on active state
 const getSourceChipClass = (source: string) => {
   const isActive = listsStore.sourceFilter === source
-  
+
   const baseClasses = [
     'flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wide',
     'border transition-all duration-300',
@@ -156,4 +157,3 @@ onMounted(() => {
   sortBy.value = listsStore.sortBy
 })
 </script>
-

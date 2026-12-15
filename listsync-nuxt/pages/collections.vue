@@ -38,9 +38,9 @@
     </div>
 
     <!-- Random Picks Section -->
-    <Card 
-      v-if="!isInitialLoading" 
-      variant="default" 
+    <Card
+      v-if="!isInitialLoading"
+      variant="default"
       class="glass-card border border-purple-500/30"
     >
       <div class="flex items-center justify-between mb-3 sm:mb-4">
@@ -82,7 +82,7 @@
           <div v-if="isCollectionSynced(collection.franchise)" class="absolute top-2 right-2">
             <CheckCircleIcon :size="12" class="sm:w-[14px] sm:h-[14px] text-green-400" />
           </div>
-          
+
           <h3 class="text-xs sm:text-sm font-semibold text-foreground mb-1.5 sm:mb-2 line-clamp-2 group-hover:text-purple-400 transition-colors pr-6">
             {{ collection.franchise }}
           </h3>
@@ -112,9 +112,9 @@
     </Card>
 
     <!-- Random Picks Skeleton -->
-    <Card 
-      v-else-if="isInitialLoading" 
-      variant="default" 
+    <Card
+      v-else-if="isInitialLoading"
+      variant="default"
       class="glass-card border border-purple-500/30"
     >
       <div class="flex items-center justify-between mb-3 sm:mb-4">
@@ -172,11 +172,11 @@
             </p>
           </div>
         </div>
-        
+
         <div class="flex items-center gap-2">
           <!-- View Toggle -->
           <ViewToggle v-model="viewMode" />
-          
+
           <!-- Selection Mode Buttons -->
           <template v-if="selectionMode">
             <Button
@@ -203,6 +203,7 @@
       <Card variant="default" class="glass-card border border-purple-500/30 hover:border-purple-400/50 transition-all duration-300">
         <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
           <Input
+              type="search"
             v-model="searchQuery"
             placeholder="Search collections..."
             :icon="SearchIcon"
@@ -375,7 +376,7 @@ const isPreloadingRandomPicks = ref(false)
 // Helper function to load posters for collections
 const loadPostersForCollections = async (collections: Collection[]) => {
   const api = useApiService()
-  
+
   // Load posters for the collections (use cache if available, but don't wait)
   const collectionsWithPosters = collections.map((collection) => {
     // Check cache first - use immediately if available
@@ -385,12 +386,12 @@ const loadPostersForCollections = async (collections: Collection[]) => {
       poster_url: cachedPoster !== undefined ? cachedPoster : null
     }
   })
-  
+
   // Load missing posters in background using batch endpoint (much faster)
   const uncachedCollections = collections.filter(
     collection => !collectionsStore.posterCache.has(collection.franchise)
   )
-  
+
   if (uncachedCollections.length > 0) {
     // Use batch endpoint for faster loading
     api.getCollectionPostersBatch(uncachedCollections.map(c => c.franchise))
@@ -401,7 +402,7 @@ const loadPostersForCollections = async (collections: Collection[]) => {
             const posterUrl = posterData.poster_url || null
             const franchise = posterData.franchise
             collectionsStore.posterCache.set(franchise, posterUrl)
-            
+
             // Update the collection in the provided array if it exists
             const index = collectionsWithPosters.findIndex(c => c.franchise === franchise)
             if (index !== -1) {
@@ -418,7 +419,7 @@ const loadPostersForCollections = async (collections: Collection[]) => {
         // Silently fail - posters will load on demand
       })
   }
-  
+
   return collectionsWithPosters
 }
 
@@ -469,17 +470,17 @@ const DEFAULT_RANDOM_PICKS: Collection[] = [
 // Silently preload random collections in background (called on page mount and after "Respin")
 const preloadRandomPicks = async () => {
   if (isPreloadingRandomPicks.value) return // Already preloading
-  
+
   isPreloadingRandomPicks.value = true
-  
+
   try {
     // Fetch from API for variety (for next "Respin")
     const api = useApiService()
     const response = await api.getRandomCollections(5)
-    
+
     if (response && response.collections && Array.isArray(response.collections)) {
       const validCollections = response.collections.filter(c => c && c.franchise)
-      
+
       if (validCollections.length > 0) {
         // Load posters in background (non-blocking)
         const collectionsWithPosters = await loadPostersForCollections(validCollections)
@@ -498,46 +499,46 @@ const preloadRandomPicks = async () => {
 // Reshuffle random picks - use cached data first for instant display, then fetch new ones
 const reshuffleRandomPicks = async () => {
   isLoadingRandomPicks.value = true
-  
+
   // If we have preloaded picks, use them instantly (no loading state)
   if (preloadedRandomPicks.value.length > 0) {
     randomPicks.value = [...preloadedRandomPicks.value]
     isLoadingRandomPicks.value = false
-    
+
     // Clear the cache so next time we fetch fresh
     const usedPicks = preloadedRandomPicks.value
     preloadedRandomPicks.value = []
-    
+
     // Immediately start preloading new ones in background for next time
     preloadRandomPicks()
-    
+
     // Also refresh posters in background if needed
     loadPostersForCollections(randomPicks.value)
-    
+
     return
   }
-  
+
   // No cache available - fetch now (this should rarely happen)
   randomPicks.value = [] // Clear previous picks
-  
+
   try {
     const api = useApiService()
     const response = await api.getRandomCollections(5)
-    
+
     if (response && response.collections && Array.isArray(response.collections)) {
       // Ensure each collection has required fields
       const validCollections = response.collections.filter(c => c && c.franchise)
-      
+
       if (validCollections.length === 0) {
         randomPicks.value = []
         isLoadingRandomPicks.value = false
         return
       }
-      
+
       // Load posters and set immediately
       const collectionsWithPosters = await loadPostersForCollections(validCollections)
       randomPicks.value = collectionsWithPosters
-      
+
       // Preload next batch in background
       preloadRandomPicks()
     } else {
@@ -562,24 +563,24 @@ const stats = computed(() => {
       syncedCount: 0
     }
   }
-  
+
   const allCollections = [
     ...collectionsStore.popularCollections,
     ...collectionsStore.collections
   ]
-  
+
   // Remove duplicates by franchise name
   const uniqueCollections = Array.from(
     new Map(allCollections.map(c => [c.franchise, c])).values()
   )
-  
+
   const totalCollections = collectionsStore.total || uniqueCollections.length
   const totalMovies = uniqueCollections.reduce((sum, c) => sum + (c.totalMovies || 0), 0)
   const averageRating = uniqueCollections.length > 0
     ? uniqueCollections.reduce((sum, c) => sum + (c.averageRating || 0), 0) / uniqueCollections.length
     : 0
   const syncedCount = Object.keys(syncedCollectionsInfo.value).length
-  
+
   return {
     totalCollections,
     totalMovies,
@@ -645,13 +646,13 @@ const openCollectionDetails = (collection: Collection) => {
 // Handle collection sync - redirect immediately, let backend catch up
 const handleSyncCollection = async (franchise: string) => {
   syncingCollections.value.add(franchise)
-  
+
   // Optimistically mark as synced immediately (will be confirmed when we refresh)
   syncedCollectionsInfo.value[franchise] = {
     last_synced: new Date().toISOString(),
     item_count: 0 // Will be updated when we refresh
   }
-  
+
   // Fire sync request but don't wait for it - redirect immediately
   collectionsStore.syncCollection(franchise).then(() => {
     // Sync succeeded - refresh synced info to get accurate data
@@ -663,9 +664,9 @@ const handleSyncCollection = async (franchise: string) => {
     showError('Sync failed', error.message || 'Failed to sync collection')
     syncingCollections.value.delete(franchise)
   })
-  
+
   showSuccess('Sync Started', `Syncing ${franchise} collection...`)
-  
+
   // Redirect immediately - don't wait for sync to complete
   if (process.client) {
     setTimeout(() => {
@@ -682,13 +683,13 @@ const handleSyncCollection = async (franchise: string) => {
 // Handle bulk sync
 const handleBulkSync = async () => {
   if (selectedCollections.value.size === 0) return
-  
+
   const franchises = Array.from(selectedCollections.value)
   bulkActionsRef.value?.setSyncing(true)
-  
+
   let completed = 0
   const total = franchises.length
-  
+
   try {
     for (const franchise of franchises) {
       syncingCollections.value.add(franchise)
@@ -703,7 +704,7 @@ const handleBulkSync = async () => {
         syncingCollections.value.delete(franchise)
       }
     }
-    
+
     showSuccess('Bulk Sync Started', `Started sync for ${completed} of ${total} collections`)
     // Redirect to logs page after bulk sync
     if (process.client) {
@@ -773,10 +774,10 @@ const loadPage = (page: number, reset: boolean = false) => {
 // Load next page (for infinite scroll) - optimized like items page
 const loadNextPage = async () => {
   if (isLoadingMore.value || !hasMorePages.value || collectionsStore.loading) return
-  
+
   isLoadingMore.value = true
   const nextPage = collectionsStore.currentPage + 1
-  
+
   try {
     // Use append=true to add to existing collections
     await collectionsStore.fetchAll(nextPage, 50, searchQuery.value, sortBy.value, true)
@@ -823,11 +824,11 @@ let infiniteScrollObserver: IntersectionObserver | null = null
 
 const setupInfiniteScroll = () => {
   if (!process.client || !infiniteScrollTrigger.value) return
-  
+
   if (infiniteScrollObserver) {
     infiniteScrollObserver.disconnect()
   }
-  
+
   infiniteScrollObserver = new IntersectionObserver(
     (entries) => {
       const entry = entries[0]
@@ -842,7 +843,7 @@ const setupInfiniteScroll = () => {
       threshold: 0.1
     }
   )
-  
+
   infiniteScrollObserver.observe(infiniteScrollTrigger.value)
 }
 
@@ -878,7 +879,7 @@ if (process.client) {
 // Load initial data - optimized for instant display
 onMounted(async () => {
   isLoadingStats.value = true
-  
+
   // Load popular collections and first page in parallel
   // Popular collections show immediately, posters load in background
   await Promise.all([
@@ -886,31 +887,31 @@ onMounted(async () => {
     loadPage(1, true), // Shows first 20 collections
     fetchSyncedInfo() // Load synced info
   ])
-  
+
   // Mark initial loading as complete - page is now interactive
   isInitialLoading.value = false
-  
+
   // Show hardcoded collections immediately (instant display, no API call)
   randomPicks.value = [...DEFAULT_RANDOM_PICKS]
-  
+
   // Load posters in background (non-blocking)
   loadPostersForCollections(randomPicks.value).then((collectionsWithPosters) => {
     randomPicks.value = collectionsWithPosters
   })
-  
+
   // Preload next batch for "Respin" (will use API for variety)
   preloadRandomPicks()
-  
+
   if (process.client) {
     window.addEventListener('scroll', handleScroll)
-    
+
     // Setup infinite scroll after initial data load
     nextTick(() => {
       if (infiniteScrollTrigger.value) {
         setupInfiniteScroll()
       }
     })
-    
+
     // NO automatic prefetching - let user scroll naturally
     // Removed the page 2 prefetch that was causing "bounce"
   }

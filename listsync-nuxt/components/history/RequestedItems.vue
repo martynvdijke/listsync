@@ -6,6 +6,7 @@
         <!-- Search -->
         <div>
           <Input
+              type="search"
             v-model="searchQuery"
             placeholder="Search requested items..."
             :icon="SearchIcon"
@@ -182,7 +183,7 @@ const fetchItems = async () => {
   try {
     const api = useApiService()
     const response = await api.getRequestedItems(currentPage.value, perPage.value)
-    
+
     items.value = response.items || []
     totalItems.value = response.total || 0
   } catch (error) {
@@ -222,4 +223,3 @@ onMounted(() => {
   fetchItems()
 })
 </script>
-

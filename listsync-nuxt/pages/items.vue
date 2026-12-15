@@ -41,7 +41,7 @@
             <TableIcon :size="16" />
           </Button>
         </div>
-        
+
         <Button
           variant="secondary"
           :icon="DownloadIcon"
@@ -49,7 +49,7 @@
         >
           Export CSV
         </Button>
-        
+
         <Button
           variant="secondary"
           :icon="RefreshIcon"
@@ -139,6 +139,7 @@
           <!-- Search -->
           <div class="md:col-span-2">
             <Input
+              type="search"
               v-model="searchQuery"
               placeholder="Search by title, IMDb ID..."
               :icon="SearchIcon"
@@ -383,11 +384,11 @@
           >
             Previous
           </Button>
-          
+
           <span class="text-sm text-muted-foreground px-3">
             Page {{ currentPage }} of {{ totalPages }}
           </span>
-          
+
           <Button
             variant="ghost"
             size="sm"
@@ -552,14 +553,14 @@ const statusOptions = [
 // This matches the backend normalize_list_id function
 const normalizeListId = (listType: string, listId: string): string => {
   if (!listId) return listId
-  
+
   // If it's already not a URL, return as-is
   if (!listId.startsWith('http://') && !listId.startsWith('https://')) {
     return listId
   }
-  
+
   const listTypeLower = listType.toLowerCase()
-  
+
   // MDBList URLs: https://mdblist.com/lists/username/listname
   // Extract: username/listname
   if (listTypeLower === 'mdblist') {
@@ -568,7 +569,7 @@ const normalizeListId = (listType: string, listId: string): string => {
       return match[1]
     }
   }
-  
+
   // Trakt URLs
   else if (listTypeLower === 'trakt' || listTypeLower === 'trakt_special') {
     // https://trakt.tv/users/username/lists/list-slug
@@ -583,7 +584,7 @@ const normalizeListId = (listType: string, listId: string): string => {
       return match[1]
     }
   }
-  
+
   // IMDb URLs: https://www.imdb.com/list/ls123456789
   else if (listTypeLower === 'imdb') {
     const match = listId.match(/imdb\.com\/list\/([^/?]+)/)
@@ -591,14 +592,14 @@ const normalizeListId = (listType: string, listId: string): string => {
       return match[1]
     }
   }
-  
+
   // Letterboxd URLs: https://letterboxd.com/username/list/listname/
   // NOTE: Letterboxd stores the full URL in the database, so do NOT normalize
   else if (listTypeLower === 'letterboxd') {
     // Return as-is - Letterboxd list_ids are stored as full URLs in the database
     return listId
   }
-  
+
   // TMDB URLs: https://www.themoviedb.org/list/123
   else if (listTypeLower === 'tmdb') {
     const match = listId.match(/themoviedb\.org\/list\/([^/?]+)/)
@@ -606,7 +607,7 @@ const normalizeListId = (listType: string, listId: string): string => {
       return match[1]
     }
   }
-  
+
   // TVDB URLs: https://www.thetvdb.com/lists/123
   else if (listTypeLower === 'tvdb') {
     const match = listId.match(/thetvdb\.com\/lists\/([^/?]+)/)
@@ -614,7 +615,7 @@ const normalizeListId = (listType: string, listId: string): string => {
       return match[1]
     }
   }
-  
+
   // If no match, return original (shouldn't happen but fallback)
   return listId
 }
@@ -623,7 +624,7 @@ const normalizeListId = (listType: string, listId: string): string => {
 const listSourceOptions = computed(() => {
   const uniqueLists = new Map<string, string>()
   uniqueLists.set('all', 'All Lists')
-  
+
   // First, add lists from items (most accurate - shows which lists actually have items)
   // Normalize the list_id to ensure consistency with what will be sent to backend
   items.value.forEach(item => {
@@ -640,7 +641,7 @@ const listSourceOptions = computed(() => {
       })
     }
   })
-  
+
   // Also add lists from lists store as fallback (ensures all configured lists are available)
   // These might have URLs, so we need to normalize them
   if (listsStore.lists && listsStore.lists.length > 0) {
@@ -655,12 +656,12 @@ const listSourceOptions = computed(() => {
       }
     })
   }
-  
+
   const options = Array.from(uniqueLists.entries()).map(([value, label]) => ({
     label,
     value
   }))
-  
+
   // Sort options: "All Lists" first, then alphabetically
   return options.sort((a, b) => {
     if (a.value === 'all') return -1
@@ -700,7 +701,7 @@ const generateListLabel = (listType: string, listId: string): string => {
     }
     return `Trakt ${listId}`
   }
-  
+
   // For stevenlu, check if it's the original or a preset
   if (listType === 'stevenlu') {
     if (listId === 'stevenlu') {
@@ -714,14 +715,14 @@ const generateListLabel = (listType: string, listId: string): string => {
       .join(' ')
     return `Steven Lu ${formatted}`
   }
-  
+
   // For collections, extract the collection name
   if (listType === 'collections') {
     // Remove "collection:" prefix if present
     const collectionName = listId.replace(/^collection:/, '')
     return `Collection: ${collectionName}`
   }
-  
+
   // For letterboxd, extract username from URL
   if (listType === 'letterboxd') {
     const usernameMatch = listId.match(/letterboxd\.com\/([^\/]+)/)
@@ -729,14 +730,14 @@ const generateListLabel = (listType: string, listId: string): string => {
       return `Letterboxd - ${usernameMatch[1]}`
     }
   }
-  
+
   // For other types, show provider + truncated ID
   const providerName = formatListType(listType)
   // Truncate long IDs (like URLs) to last part
   const shortId = listId.includes('/') ? listId.split('/').pop() || listId : listId
   const maxLength = 30
   const displayId = shortId.length > maxLength ? shortId.substring(0, maxLength) + '...' : shortId
-  
+
   return `${providerName}: ${displayId}`
 }
 
@@ -823,22 +824,22 @@ const fetchStats = async () => {
   try {
     // Use the /api/successful endpoint which provides efficient stats with movie/tv breakdown
     const successfulResponse: any = await api.getSuccessfulItems(1, 1)
-    
+
     if (successfulResponse) {
       // Get total count from items API
       totalItems.value = successfulResponse.total_count || 0
-      
+
       // Get movie/tv breakdown from successful endpoint
       stats.value.movies = successfulResponse.movie_count || 0
       stats.value.shows = successfulResponse.tv_count || 0
-      
+
       console.log('Stats from /api/successful:', {
         total: totalItems.value,
         movies: stats.value.movies,
         shows: stats.value.shows,
       })
     }
-    
+
     // Get requested count from /api/requested endpoint
     try {
       const requestedResponse: any = await api.getRequestedItems(1, 1)
@@ -848,7 +849,7 @@ const fetchStats = async () => {
       console.warn('Could not fetch requested items count:', error)
       stats.value.requested = 0
     }
-    
+
     console.log('Final stats:', {
       total: totalItems.value,
       movies: stats.value.movies,
@@ -878,9 +879,9 @@ const fetchItems = async (page: number = 1, reset: boolean = true, forceRefresh:
       isLoading.value = true
       isUsingCache.value = false
     }
-    
+
     let response: any
-    
+
     // Use enriched API with smart caching for grid view, regular API for table view
     if (displayMode.value === 'grid') {
       // Build query params including list filter if active
@@ -901,7 +902,7 @@ const fetchItems = async (page: number = 1, reset: boolean = true, forceRefresh:
       // Use smart cache - returns immediately if cached, fetches fresh in background if stale
       // Note: Cache key includes filter to avoid cache collisions
       response = await itemsCache.fetchEnrichedItems(page, perPage, forceRefresh, queryParams)
-      
+
       // Check if we got cached data
       const cacheStats = itemsCache.getCacheStats()
       if (cacheStats.fresh > 0 || cacheStats.stale > 0) {
@@ -923,7 +924,7 @@ const fetchItems = async (page: number = 1, reset: boolean = true, forceRefresh:
       }
       response = await api.getProcessedItems(page, perPage, queryParams)
     }
-    
+
     if (response && response.items) {
       if (reset) {
         // Always reset items array when resetting (including filter changes)
@@ -932,16 +933,16 @@ const fetchItems = async (page: number = 1, reset: boolean = true, forceRefresh:
         // For infinite scroll, append to existing items
         items.value = [...items.value, ...response.items]
       }
-      
+
       totalItems.value = response.total || response.total_count || 0
       totalPages.value = response.total_pages || 0
       hasMorePages.value = page < totalPages.value
-      
+
       // Debug: Check if items have list_sources
       const itemsWithLists = response.items.filter((item: any) => item.list_sources && item.list_sources.length > 0)
       const activeFilter = filters.value.listSource !== 'all' ? filters.value.listSource : 'none'
       console.log(`📦 Loaded page ${page} (filter: ${activeFilter}): ${response.items.length} items (${response.total || response.total_count || 0} total), ${itemsWithLists.length} with list sources`)
-      
+
       // Debug: Show breakdown by list type
       const listTypeBreakdown = new Map<string, number>()
       response.items.forEach((item: any) => {
@@ -958,12 +959,12 @@ const fetchItems = async (page: number = 1, reset: boolean = true, forceRefresh:
           console.log(`  - ${key}: ${count} items`)
         })
       }
-      
+
       // Debug: Verify filter is working correctly
       if (filters.value.listSource !== 'all') {
         const filterMatch = response.items.filter((item: any) => {
           if (!item.list_sources || !Array.isArray(item.list_sources)) return false
-          return item.list_sources.some((source: any) => 
+          return item.list_sources.some((source: any) =>
             `${source.list_type}:${source.list_id}` === filters.value.listSource
           )
         })
@@ -972,7 +973,7 @@ const fetchItems = async (page: number = 1, reset: boolean = true, forceRefresh:
           console.warn(`⚠️  Some items don't match the active filter! This might indicate a backend filtering issue.`)
         }
       }
-      
+
       // Debug: Show sample item with list sources
       if (itemsWithLists.length > 0) {
         console.log('📦 Sample item with list_sources:', {
@@ -992,11 +993,11 @@ const fetchItems = async (page: number = 1, reset: boolean = true, forceRefresh:
         } else {
           items.value = [...items.value, ...fallbackResponse.items]
         }
-        
+
         totalItems.value = fallbackResponse.total || 0
         totalPages.value = fallbackResponse.total_pages || 0
         hasMorePages.value = page < totalPages.value
-        
+
         console.log(`Fallback: Loaded page ${page}: ${fallbackResponse.items.length} items`)
       } else {
         items.value = []
@@ -1005,16 +1006,16 @@ const fetchItems = async (page: number = 1, reset: boolean = true, forceRefresh:
         hasMorePages.value = false
       }
     }
-    
+
   } catch (error: any) {
     console.error('Error fetching items:', error)
-    
+
     if (error.statusCode === 404 || error.response?.status === 404) {
       showError('Feature Coming Soon', 'The items endpoint is not yet available')
     } else {
       showError('Failed to load items', error.message || 'Please try again later')
     }
-    
+
     items.value = []
     totalItems.value = 0
     totalPages.value = 0
@@ -1048,7 +1049,7 @@ const loadNextPage = async () => {
   if (hasMorePages.value && !isLoading.value && !isLoadingMore.value) {
     isLoadingMore.value = true
     currentPage.value++
-    
+
     try {
       await fetchItems(currentPage.value, false)
     } finally {
@@ -1159,7 +1160,7 @@ watch(displayMode, (newMode) => {
   // Reload items when switching between grid and table view
   currentPage.value = 1
   fetchItems(1, true)
-  
+
   // Setup or cleanup infinite scroll observer
   if (process.client) {
     if (newMode === 'grid') {
@@ -1218,18 +1219,18 @@ onMounted(async () => {
       filters.value.listSource = listParam
     }
   }
-  
+
   // Always fetch fresh data on mount (bypass cache for initial load)
   // This ensures users see latest items when navigating to the page
   itemsCache.clearCache()
-  
+
   await Promise.all([
     fetchItems(1, true, true), // Force refresh on mount
     fetchStats(),
     syncStore.fetchLiveSyncStatus(), // Get current sync status
     listsStore.fetchLists() // Fetch lists for filter dropdown
   ])
-  
+
   // Prefetch next 2 pages in background for smooth pagination
   if (totalPages.value > 1 && displayMode.value === 'grid') {
     setTimeout(() => {
@@ -1251,11 +1252,11 @@ onMounted(async () => {
       }
     }, 1000) // Wait 1 second after initial load
   }
-  
+
   // Setup scroll listener for scroll-to-top button
   if (process.client) {
     window.addEventListener('scroll', handleScroll)
-    
+
     // Setup infinite scroll observer (grid view only) after DOM is fully rendered
     if (displayMode.value === 'grid') {
       nextTick(() => {
@@ -1264,7 +1265,7 @@ onMounted(async () => {
         }
       })
     }
-    
+
     // Poll for sync status changes every 10 seconds
     // This helps detect when syncs complete even if we miss the status change
     syncPollInterval = setInterval(async () => {
@@ -1278,12 +1279,12 @@ let infiniteScrollObserver: IntersectionObserver | null = null
 
 const setupInfiniteScroll = () => {
   if (!process.client || !infiniteScrollTrigger.value) return
-  
+
   // Clean up existing observer
   if (infiniteScrollObserver) {
     infiniteScrollObserver.disconnect()
   }
-  
+
   // Create new observer
   infiniteScrollObserver = new IntersectionObserver(
     (entries) => {
@@ -1300,7 +1301,7 @@ const setupInfiniteScroll = () => {
       threshold: 0.1
     }
   )
-  
+
   infiniteScrollObserver.observe(infiniteScrollTrigger.value)
 }
 
@@ -1308,11 +1309,11 @@ const setupInfiniteScroll = () => {
 onUnmounted(() => {
   if (process.client) {
     window.removeEventListener('scroll', handleScroll)
-    
+
     if (infiniteScrollObserver) {
       infiniteScrollObserver.disconnect()
     }
-    
+
     if (syncPollInterval) {
       clearInterval(syncPollInterval)
     }
@@ -1343,4 +1344,3 @@ onUnmounted(() => {
   transform: translateY(-10px);
 }
 </style>
-

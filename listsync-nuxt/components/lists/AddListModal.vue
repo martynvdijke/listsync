@@ -113,7 +113,7 @@
                 <component :is="SearchIcon" :size="14" class="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
                 <input
                   v-model="presetSearch"
-                  type="text"
+                  type="search"
                   placeholder="Search Trakt lists..."
                   class="w-full pl-8 pr-3 py-2 rounded-lg bg-black/20 border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-purple-500 focus:border-purple-500 transition-all"
                 />
@@ -134,14 +134,14 @@
                       </span>
                       <span class="text-[10px] text-muted-foreground">({{ category.items.length }})</span>
                     </div>
-                    <component 
-                      :is="isCategoryCollapsed(`trakt_special-${category.category}`) ? ChevronDownIcon : ChevronUpIcon" 
-                      :size="14" 
+                    <component
+                      :is="isCategoryCollapsed(`trakt_special-${category.category}`) ? ChevronDownIcon : ChevronUpIcon"
+                      :size="14"
                       class="text-muted-foreground"
                     />
                   </button>
-                  
-                  <div 
+
+                  <div
                     v-show="!isCategoryCollapsed(`trakt_special-${category.category}`)"
                     class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2"
                   >
@@ -161,7 +161,7 @@
                         <div :class="[
                           'p-1.5 rounded-lg transition-colors flex-shrink-0',
                           selectedTraktType === preset.type && selectedTraktMedia === preset.media
-                            ? 'bg-purple-500/30' 
+                            ? 'bg-purple-500/30'
                             : 'bg-white/5 group-hover:bg-white/10'
                         ]">
                           <component :is="ZapIcon" :size="14" class="text-purple-400" />
@@ -179,18 +179,18 @@
                           >
                             <component :is="ExternalLinkIcon" :size="12" class="text-purple-400" />
                           </button>
-                          <component 
-                            v-if="selectedTraktType === preset.type && selectedTraktMedia === preset.media" 
-                            :is="CheckIcon" 
-                            :size="16" 
-                            class="text-purple-400" 
+                          <component
+                            v-if="selectedTraktType === preset.type && selectedTraktMedia === preset.media"
+                            :is="CheckIcon"
+                            :size="16"
+                            class="text-purple-400"
                           />
                         </div>
                       </div>
                     </button>
                   </div>
                 </div>
-                
+
                 <div v-if="filteredTraktSpecialPresets.length === 0" class="text-center py-6 text-muted-foreground text-sm">
                   No presets found matching your search
                 </div>
@@ -204,7 +204,7 @@
                 <component :is="SearchIcon" :size="14" class="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
                 <input
                   v-model="presetSearch"
-                  type="text"
+                  type="search"
                   placeholder="Search presets..."
                   class="w-full pl-8 pr-3 py-2 rounded-lg bg-black/20 border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-purple-500 focus:border-purple-500 transition-all"
                 />
@@ -224,14 +224,14 @@
                       </span>
                       <span class="text-[10px] text-muted-foreground">({{ category.items.length }})</span>
                     </div>
-                    <component 
-                      :is="isCategoryCollapsed(`${selectedSource}-${category.category}`) ? ChevronDownIcon : ChevronUpIcon" 
-                      :size="14" 
+                    <component
+                      :is="isCategoryCollapsed(`${selectedSource}-${category.category}`) ? ChevronDownIcon : ChevronUpIcon"
+                      :size="14"
                       class="text-muted-foreground"
                     />
                   </button>
-                  
-                  <div 
+
+                  <div
                     v-show="!isCategoryCollapsed(`${selectedSource}-${category.category}`)"
                     class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2"
                   >
@@ -250,8 +250,8 @@
                       <div class="flex items-start gap-2.5">
                         <div :class="[
                           'p-1.5 rounded-lg transition-colors flex-shrink-0',
-                          listId === preset.value 
-                            ? getProviderColor(selectedSource).bg 
+                          listId === preset.value
+                            ? getProviderColor(selectedSource).bg
                             : 'bg-white/5 group-hover:bg-white/10'
                         ]">
                           <component :is="getSourceIcon(selectedSource)" :size="14" :class="getSourceColor(selectedSource).color" />
@@ -270,18 +270,18 @@
                           >
                             <component :is="ExternalLinkIcon" :size="12" class="text-purple-400" />
                           </button>
-                          <component 
-                            v-if="listId === preset.value" 
-                            :is="CheckIcon" 
-                            :size="16" 
-                            :class="getSourceColor(selectedSource).color" 
+                          <component
+                            v-if="listId === preset.value"
+                            :is="CheckIcon"
+                            :size="16"
+                            :class="getSourceColor(selectedSource).color"
                           />
                         </div>
                       </div>
                     </button>
                   </div>
                 </div>
-                
+
                 <div v-if="currentFilteredPresets.length === 0" class="text-center py-6 text-muted-foreground text-sm">
                   No presets found matching your search
                 </div>
@@ -317,7 +317,7 @@
                 @blur="validateInput"
                 @keydown.enter="handleAddList"
               />
-              
+
               <div class="flex items-start gap-2 p-2.5 rounded-lg bg-purple-500/10 border border-purple-500/20">
                 <component :is="InfoIcon" :size="14" class="text-purple-400 flex-shrink-0 mt-0.5" />
                 <p class="text-[11px] text-muted-foreground leading-relaxed">
@@ -334,15 +334,15 @@
                 <div class="relative">
                   <!-- Subtle glow -->
                   <div class="absolute inset-0 bg-gradient-to-r from-purple-500/20 to-green-500/20 rounded-full blur-xl" />
-                  
+
                   <!-- Logo Image -->
                   <div class="relative">
-                    <img 
-                      :src="logoImage" 
-                      alt="ListSync Logo" 
+                    <img
+                      :src="logoImage"
+                      alt="ListSync Logo"
                       class="w-20 h-20 object-contain relative z-10"
                     />
-                    
+
                     <!-- Success checkmark badge -->
                     <div class="absolute -top-1 -right-1 bg-gradient-to-br from-green-400 to-green-600 rounded-full p-1.5 shadow-lg">
                       <component :is="CheckIcon" class="w-4 h-4 text-white" />
@@ -422,7 +422,7 @@
 
         <div class="flex items-center gap-2">
           <!-- Step 1: No action needed, just select provider -->
-          
+
           <!-- Step 2: Add List Button -->
           <Button
             v-if="currentStep === 2"
@@ -583,15 +583,15 @@ watch(() => props.modelValue, async (newValue, oldValue) => {
         api.getConfig(),
         usersStore.fetchUsers()
       ])
-      
+
       // Store Seerr URL for avatar images
       if (config.overseerr_url) {
         overseerrUrl.value = config.overseerr_url
       }
-      
+
       const configuredUserId = config.overseerr_user_id || '1'
       const userExists = usersStore.users.some(user => String(user.id) === String(configuredUserId))
-      
+
       if (!userManuallySelected.value) {
         if (userExists) {
           selectedUserId.value = String(configuredUserId)
@@ -880,7 +880,7 @@ const canProceed = computed(() => {
 
 const allSelectedLists = computed(() => {
   const lists = [...listsToAdd.value]
-  
+
   // Add current configuration if valid AND we're still on step 2 (not yet added)
   // Don't add if we're on step 3 (already added to listsToAdd)
   if (currentStep.value === 2 && canProceed.value && selectedSource.value) {
@@ -888,7 +888,7 @@ const allSelectedLists = computed(() => {
     const currentListId = getFinalListId()
     const currentListType = getFinalListType()
     const alreadyExists = lists.some(l => l.listId === currentListId && (l.listType === currentListType || l.source === currentListType))
-    
+
     if (!alreadyExists) {
       const currentList = {
         id: `current-${Date.now()}`,
@@ -902,7 +902,7 @@ const allSelectedLists = computed(() => {
       lists.push(currentList)
     }
   }
-  
+
   return lists
 })
 
@@ -910,7 +910,7 @@ const allSelectedLists = computed(() => {
 const currentFilteredPresets = computed(() => {
   const search = presetSearch.value.toLowerCase().trim()
   let presets: Array<{ category: string; items: Array<{ label: string; value: string }> }> = []
-  
+
   switch (selectedSource.value) {
     case 'imdb': presets = imdbPresets; break
     case 'trakt': presets = traktPresets; break
@@ -920,13 +920,13 @@ const currentFilteredPresets = computed(() => {
     case 'stevenlu': presets = stevenluPresets; break
     default: presets = []
   }
-  
+
   if (!search) return presets
-  
+
   return presets
     .map(category => ({
       ...category,
-      items: category.items.filter(item => 
+      items: category.items.filter(item =>
         item.label.toLowerCase().includes(search) ||
         category.category.toLowerCase().includes(search)
       )
@@ -937,13 +937,13 @@ const currentFilteredPresets = computed(() => {
 // Get filtered Trakt Special presets
 const filteredTraktSpecialPresets = computed(() => {
   const search = presetSearch.value.toLowerCase().trim()
-  
+
   if (!search) return traktSpecialPresets
-  
+
   return traktSpecialPresets
     .map(category => ({
       ...category,
-      items: category.items.filter(item => 
+      items: category.items.filter(item =>
         item.label.toLowerCase().includes(search) ||
         category.category.toLowerCase().includes(search)
       )
@@ -977,7 +977,7 @@ const isCategoryCollapsed = (categoryKey: string) => {
   if (collapsedCategories.value[categoryKey] === undefined) {
     const [provider] = categoryKey.split('-')
     const categoryName = categoryKey.substring(provider.length + 1)
-    
+
     let firstCategory = ''
     switch (provider) {
       case 'imdb': firstCategory = imdbPresets[0]?.category || ''; break
@@ -988,7 +988,7 @@ const isCategoryCollapsed = (categoryKey: string) => {
       case 'tmdb': firstCategory = tmdbPresets[0]?.category || ''; break
       case 'trakt_special': firstCategory = traktSpecialPresets[0]?.category || ''; break
     }
-    
+
     return categoryName !== firstCategory
   }
   return collapsedCategories.value[categoryKey] === true
@@ -1103,14 +1103,14 @@ const getDisplayName = () => {
     const media = selectedTraktMedia.value === 'movies' ? 'Movies' : 'TV Shows'
     return `${type} ${media}`
   }
-  
+
   // Check presets (including traktPresets)
   const allPresets = [...imdbPresets, ...traktPresets, ...tmdbPresets, ...letterboxdPresets, ...mdblistPresets, ...stevenluPresets]
   for (const category of allPresets) {
     const preset = category.items.find(p => p.value === listId.value)
     if (preset) return preset.label
   }
-  
+
   return listId.value
 }
 
@@ -1162,15 +1162,15 @@ const handlePresetSelect = (presetValue: string, _presetLabel: string) => {
 
 const handleAddList = () => {
   if (!validateInput()) return
-  
+
   const finalListId = getFinalListId()
   const finalListType = getFinalListType()
-  
+
   // Check if already exists to prevent duplicates
   const alreadyExists = listsToAdd.value.some(
     l => l.listId === finalListId && (l.listType === finalListType || l.source === finalListType)
   )
-  
+
   if (!alreadyExists) {
     // Add current list to batch
     const newList = {
@@ -1181,15 +1181,15 @@ const handleAddList = () => {
       listType: finalListType,
       mediaType: isTraktSpecial.value ? selectedTraktMedia.value : undefined
     }
-    
+
     listsToAdd.value.push(newList)
   }
-  
+
   // Clear current selection state to prevent showing as "current" in sidebar
   listId.value = ''
   selectedTraktType.value = ''
   selectedTraktMedia.value = ''
-  
+
   // Go to confirm step
   currentStep.value = 3
 }
@@ -1215,7 +1215,7 @@ const removeListFromBatch = (index: number) => {
 
 const validateInput = () => {
   error.value = ''
-  
+
   if (isTraktSpecial.value) {
     if (!selectedTraktType.value || !selectedTraktMedia.value) {
       error.value = 'Please select both list type and media type'
@@ -1223,7 +1223,7 @@ const validateInput = () => {
     }
     return true
   }
-  
+
   const value = listId.value.trim()
   if (!value) {
     error.value = 'This field is required'
@@ -1233,9 +1233,9 @@ const validateInput = () => {
   // Source-specific validation
   if (selectedSource.value === 'imdb') {
     const validCharts = ['top', 'boxoffice', 'moviemeter', 'tvmeter']
-    const isValid = validCharts.includes(value.toLowerCase()) || 
-                    value.match(/^ls\d+$/) || 
-                    value.match(/^ur\d+$/) || 
+    const isValid = validCharts.includes(value.toLowerCase()) ||
+                    value.match(/^ls\d+$/) ||
+                    value.match(/^ur\d+$/) ||
                     value.includes('imdb.com')
     if (!isValid) {
       error.value = 'Enter "top", a list ID (ls...), or user ID (ur...)'
@@ -1267,7 +1267,7 @@ const validateInput = () => {
       return false
     }
   } else if (selectedSource.value === 'stevenlu') {
-    const isValid = value === 'stevenlu' || 
+    const isValid = value === 'stevenlu' ||
                     (value.endsWith('.json') && value.startsWith('movies-')) ||
                     value.includes('stevenlu.com')
     if (!isValid) {
@@ -1289,7 +1289,7 @@ const validateInput = () => {
 const handleSubmitAll = async () => {
   // Collect all lists from the batch
   const allLists = [...listsToAdd.value]
-  
+
   // If we're still on step 2 with a valid selection that hasn't been added yet, add it
   if (currentStep.value === 2 && canProceed.value && selectedSource.value) {
     const finalListId = getFinalListId()
@@ -1297,7 +1297,7 @@ const handleSubmitAll = async () => {
     const alreadyExists = allLists.some(
       l => l.listId === finalListId && (l.listType === finalListType || l.source === finalListType)
     )
-    
+
     if (!alreadyExists) {
       allLists.push({
         id: `${finalListType}-${finalListId}-${Date.now()}`,
@@ -1309,7 +1309,7 @@ const handleSubmitAll = async () => {
       })
     }
   }
-  
+
   if (allLists.length === 0) {
     showError('No Lists', 'Please add at least one list')
     return
@@ -1321,7 +1321,7 @@ const handleSubmitAll = async () => {
   try {
     const listsStore = useListsStore()
     const syncStore = useSyncStore()
-    
+
     // Add all lists
     for (const list of allLists) {
       await listsStore.addList({
@@ -1332,10 +1332,10 @@ const handleSubmitAll = async () => {
     }
 
     showSuccess('Lists Added', `Successfully added ${allLists.length} list${allLists.length !== 1 ? 's' : ''}`)
-    
+
     await listsStore.fetchLists(true)
     await new Promise(resolve => setTimeout(resolve, 300))
-    
+
     // Handle sync option
     if (selectedSyncOption.value === 'single') {
       if (allLists.length > 1) {
@@ -1354,7 +1354,7 @@ const handleSubmitAll = async () => {
 
     emit('list-added')
     handleClose()
-    
+
     if (process.client && selectedSyncOption.value !== 'schedule') {
       setTimeout(() => router.push('/logs'), 150)
     }
@@ -1416,4 +1416,3 @@ const handleClose = () => {
   transform: translateY(100%);
 }
 </style>
-

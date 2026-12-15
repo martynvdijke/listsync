@@ -45,8 +45,6 @@
       </main>
     </div>
 
-    <!-- Toast Container -->
-    <ToastContainer />
   </div>
 </template>
 
@@ -72,4 +70,3 @@ onMounted(() => {
   opacity: 0;
 }
 </style>
-

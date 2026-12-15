@@ -48,10 +48,16 @@
     <Card class="glass-card border border-purple-500/30 overflow-hidden">
       <!-- Tab Navigation -->
       <div class="border-b border-purple-500/20 bg-purple-500/5">
-        <div class="flex items-center gap-2 overflow-x-auto px-4 py-2">
+        <div role="tablist" aria-label="Settings sections" class="flex items-center gap-2 overflow-x-auto px-4 py-2">
           <button
             v-for="tab in tabs"
+            :id="`tab-${tab.id}`"
             :key="tab.id"
+            type="button"
+            role="tab"
+            :aria-selected="activeTab === tab.id"
+            :aria-controls="`panel-${tab.id}`"
+            :tabindex="activeTab === tab.id ? 0 : -1"
             class="flex items-center gap-2 px-4 py-2.5 rounded-lg whitespace-nowrap transition-all duration-200 relative"
             :class="[
               activeTab === tab.id
@@ -59,6 +65,7 @@
                 : 'hover:bg-purple-500/10 text-muted-foreground hover:text-purple-300 border border-transparent'
             ]"
             @click="activeTab = tab.id"
+            @keydown="handleTabKeydown($event, tab.id)"
           >
             <component :is="tab.icon" class="w-4 h-4 flex-shrink-0" />
             <span class="text-sm font-bold uppercase tracking-wide">{{ tab.label }}</span>
@@ -69,7 +76,7 @@
       <!-- Tab Content -->
       <div class="p-6">
         <!-- Core Settings Tab -->
-        <div v-if="activeTab === 'core'" class="space-y-6">
+        <div v-if="activeTab === 'core'" role="tabpanel" :id="`panel-${activeTab}`" :aria-labelledby="`tab-${activeTab}`" tabindex="0" class="space-y-6">
           <!-- Seerr Configuration -->
           <OverseerrConfig
             v-model="settings.overseerr"
@@ -83,7 +90,7 @@
         </div>
 
         <!-- API Keys Tab -->
-        <div v-if="activeTab === 'api-keys'" class="space-y-6">
+        <div v-if="activeTab === 'api-keys'" role="tabpanel" :id="`panel-${activeTab}`" :aria-labelledby="`tab-${activeTab}`" tabindex="0" class="space-y-6">
           <!-- Trakt API Settings -->
           <TraktApiSettings
             v-model="settings.traktApi"
@@ -96,7 +103,7 @@
         </div>
 
         <!-- Integrations Tab -->
-        <div v-if="activeTab === 'integrations'" class="space-y-6">
+        <div v-if="activeTab === 'integrations'" role="tabpanel" :id="`panel-${activeTab}`" :aria-labelledby="`tab-${activeTab}`" tabindex="0" class="space-y-6">
           <!-- Notification Settings -->
           <NotificationSettings
             v-model="settings.notifications"
@@ -108,7 +115,7 @@
         </div>
 
         <!-- Advanced Tab -->
-        <div v-if="activeTab === 'advanced'" class="space-y-6">
+        <div v-if="activeTab === 'advanced'" role="tabpanel" :id="`panel-${activeTab}`" :aria-labelledby="`tab-${activeTab}`" tabindex="0" class="space-y-6">
           <!-- Service Endpoints -->
           <ServiceEndpointsSettings
             v-model="settings.serviceEndpoints"
@@ -116,12 +123,12 @@
         </div>
 
         <!-- Users Tab -->
-        <div v-if="activeTab === 'users'">
+        <div v-if="activeTab === 'users'" role="tabpanel" :id="`panel-${activeTab}`" :aria-labelledby="`tab-${activeTab}`" tabindex="0">
           <UsersManagement />
         </div>
 
         <!-- About Tab -->
-        <div v-if="activeTab === 'about'">
+        <div v-if="activeTab === 'about'" role="tabpanel" :id="`panel-${activeTab}`" :aria-labelledby="`tab-${activeTab}`" tabindex="0">
           <AboutSection />
         </div>
       </div>
@@ -173,8 +180,8 @@ useHead({
   title: 'Settings - ListSync',
 })
 
-// Tab state
-const activeTab = ref('core')
+const route = useRoute()
+const router = useRouter()
 
 // Tab definitions
 const tabs = [
@@ -215,6 +222,46 @@ const tabs = [
     description: 'System information',
   },
 ]
+
+const tabIds = tabs.map(tab => tab.id)
+const resolveTabFromQuery = (value: unknown) => {
+  const candidate = Array.isArray(value) ? value[0] : value
+  return typeof candidate === 'string' && tabIds.includes(candidate) ? candidate : 'core'
+}
+
+// Tab state synced with ?tab= so the active section survives reloads and deep links
+const activeTab = ref(resolveTabFromQuery(route.query.tab))
+
+watch(activeTab, (tab) => {
+  if (route.query.tab === tab) return
+  router.replace({ query: { ...route.query, tab } })
+})
+
+watch(() => route.query.tab, (tab) => {
+  const resolved = resolveTabFromQuery(tab)
+  if (resolved !== activeTab.value) {
+    activeTab.value = resolved
+  }
+})
+
+const handleTabKeydown = (event: KeyboardEvent, currentId: string) => {
+  const currentIndex = tabIds.indexOf(currentId)
+  if (currentIndex === -1) return
+
+  let nextIndex: number | null = null
+  if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % tabIds.length
+  else if (event.key === 'ArrowLeft') nextIndex = (currentIndex - 1 + tabIds.length) % tabIds.length
+  else if (event.key === 'Home') nextIndex = 0
+  else if (event.key === 'End') nextIndex = tabIds.length - 1
+  if (nextIndex === null) return
+
+  event.preventDefault()
+  const nextId = tabIds[nextIndex]
+  activeTab.value = nextId
+  nextTick(() => {
+    document.getElementById(`tab-${nextId}`)?.focus()
+  })
+}
 
 // State
 const isSaving = ref(false)

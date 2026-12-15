@@ -6,6 +6,7 @@
         <!-- Search -->
         <div>
           <Input
+              type="search"
             v-model="searchQuery"
             placeholder="Search by title..."
             :icon="SearchIcon"
@@ -67,7 +68,7 @@
                     <Badge v-if="item.year" variant="default">
                       {{ item.year }}
                     </Badge>
-                    
+
                     <!-- List Source Link -->
                     <NuxtLink
                       v-if="item.list_name"
@@ -77,7 +78,7 @@
                       <ListIcon class="w-3 h-3 group-hover:scale-110 transition-transform" />
                       {{ formatListSource(item.list_name, item.source) }}
                     </NuxtLink>
-                    
+
                     <span class="text-xs text-muted-foreground flex items-center gap-1">
                       <ClockIcon class="w-3 h-3" />
                       {{ formatRelativeTime(item.timestamp || item.processed_at) }}
@@ -169,7 +170,7 @@ const fetchItems = async () => {
   try {
     const api = useApiService()
     const response = await api.getProcessedItems(currentPage.value, perPage.value)
-    
+
     items.value = response.items || []
     totalItems.value = response.total || 0
   } catch (error) {
@@ -213,14 +214,14 @@ const formatRelativeTime = (timestamp: string | undefined) => {
 // Format list source
 const formatListSource = (listName: string | undefined, source: string | undefined) => {
   if (!listName && !source) return 'Unknown List'
-  
+
   const sourcePrefix = source ? source.toUpperCase() : ''
   const cleanName = listName ? listName.replace(/_/g, ' ').replace(/-/g, ' ') : ''
-  
+
   if (sourcePrefix && cleanName) {
     return `${sourcePrefix}: ${cleanName}`
   }
-  
+
   return cleanName || sourcePrefix || 'Unknown List'
 }
 
@@ -229,4 +230,3 @@ onMounted(() => {
   fetchItems()
 })
 </script>
-

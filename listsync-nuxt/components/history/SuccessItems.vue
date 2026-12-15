@@ -6,6 +6,7 @@
         <!-- Search -->
         <div>
           <Input
+              type="search"
             v-model="searchQuery"
             placeholder="Search successful items..."
             :icon="SearchIcon"
@@ -229,15 +230,15 @@ const fetchItems = async () => {
   try {
     const api = useApiService()
     const response: any = await api.getSuccessfulItems(currentPage.value, perPage.value)
-    
+
     items.value = response.items || []
     // Use filtered_count for accurate count after filters, or total_count for all items
     totalItems.value = response.filtered_count || response.total_count || response.total || 0
-    
+
     // Get media type counts from API response
     movieCount.value = response.movie_count || 0
     tvCount.value = response.tv_count || 0
-    
+
     console.log(`Loaded ${items.value.length} successful items, total: ${totalItems.value}, movies: ${movieCount.value}, TV: ${tvCount.value}`)
   } catch (error) {
     console.error('Error fetching successful items:', error)
@@ -276,4 +277,3 @@ onMounted(() => {
   fetchItems()
 })
 </script>
-

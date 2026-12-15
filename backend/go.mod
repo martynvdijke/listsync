@@ -3,7 +3,7 @@ module github.com/martynvdijke/listsync/backend
 go 1.27.3
 
 require (
-	github.com/coder/websocket v1.8.14
+	github.com/coder/websocket v1.8.16
 	github.com/coreos/go-oidc/v3 v3.22.0
 	golang.org/x/oauth2 v0.38.0
 	modernc.org/sqlite v1.64.0

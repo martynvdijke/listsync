@@ -1,3 +1,10 @@
+## [2.3.2](https://github.com/martynvdijke/listsync/compare/v2.3.1...v2.3.2) (2026-12-15)
+
+
+### Bug Fixes
+
+* **ui:** remove duplicate toasts, sync tabs and search semantics ([5a63057](https://github.com/martynvdijke/listsync/commit/5a6305786af0f038d2fb4698e9ab0d9222bbd947))
+
 ## [2.3.1](https://github.com/martynvdijke/listsync/compare/v2.3.0...v2.3.1) (2026-12-15)
 
 

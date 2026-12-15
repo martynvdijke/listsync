@@ -1,3 +1,10 @@
+## [2.3.1](https://github.com/martynvdijke/listsync/compare/v2.3.0...v2.3.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **deps:** update all non-major dependencies ([#60](https://github.com/martynvdijke/listsync/issues/60)) ([40d0a6a](https://github.com/martynvdijke/listsync/commit/40d0a6a443e1932307ad7dc0402fa81a3ef0e035))
+
 # [2.3.0](https://github.com/martynvdijke/listsync/compare/v2.2.3...v2.3.0) (2026-12-14)
 
 

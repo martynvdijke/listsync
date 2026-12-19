@@ -1,3 +1,5 @@
+## [2.3.7](https://github.com/martynvdijke/listsync/compare/v2.3.6...v2.3.7) (2026-12-19)
+
 ## [2.3.6](https://github.com/martynvdijke/listsync/compare/v2.3.5...v2.3.6) (2026-12-18)
 
 

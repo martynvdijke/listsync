@@ -159,7 +159,7 @@ func (s *Sessions) runFull(ctx context.Context, sessionID string, syncID int64, 
 		return nil
 	}
 
-	fetches, items := s.fetchAll(ctx, lists)
+	fetches, items := s.fetchAll(ctx, lists, opts.DefaultUserID)
 	if ctx.Err() != nil {
 		s.cancelRun(ctx, sessionID, "FULL")
 		return nil
@@ -310,7 +310,13 @@ type listFetch struct {
 }
 
 // fetchAll loads every list in order, keeping the successful items.
-func (s *Sessions) fetchAll(ctx context.Context, lists []ListRef) ([]listFetch, []Item) {
+//
+// Each item is tagged with the list and requester it came from, and items
+// that identify the same title across lists are merged (Python's
+// fetch_all_lists). Without the source tags a full sync has no list context,
+// so persistence skips synced_items/item_lists and the pipeline re-requests
+// every item on each run.
+func (s *Sessions) fetchAll(ctx context.Context, lists []ListRef, defaultUser string) ([]listFetch, []Item) {
 	fetches := make([]listFetch, 0, len(lists))
 	items := make([]Item, 0)
 	for _, list := range lists {
@@ -325,9 +331,102 @@ func (s *Sessions) fetchAll(ctx context.Context, lists []ListRef) ([]listFetch, 
 			continue
 		}
 		fetches = append(fetches, listFetch{ref: list, count: len(listItems)})
-		items = append(items, listItems...)
+		source := SourceList{
+			ListType: list.ListType,
+			ListID:   list.ListID,
+			UserID:   s.listRequester(ctx, list, defaultUser),
+		}
+		for _, item := range listItems {
+			// Python strips backslashes and skips entries with an empty title.
+			title := strings.TrimSpace(strings.ReplaceAll(item.Title, "\\", ""))
+			if title == "" {
+				s.logger.Warn("skipping item with empty title", "list", listKey(list))
+				continue
+			}
+			item.Title = title
+			item.SourceLists = appendSourceList(item.SourceLists, source)
+			items = append(items, item)
+		}
 	}
-	return fetches, items
+	return fetches, dedupeItems(items)
+}
+
+// listRequester resolves the Seerr user a list's items request as: the list's
+// stored user, then the run default, then Python's "1".
+func (s *Sessions) listRequester(ctx context.Context, list ListRef, defaultUser string) string {
+	userID, err := s.st.GetListUserID(ctx, list.ListType, list.ListID)
+	if err != nil {
+		s.logger.Warn("load list requester", "list", listKey(list), "error", err)
+	} else if trimmed := strings.TrimSpace(userID); trimmed != "" {
+		return trimmed
+	}
+	if trimmed := strings.TrimSpace(defaultUser); trimmed != "" {
+		return trimmed
+	}
+	return "1"
+}
+
+// appendSourceList adds source unless an identical list/user entry is already
+// present. It copies the slice so caller-owned item data is never mutated.
+func appendSourceList(existing []SourceList, source SourceList) []SourceList {
+	for _, item := range existing {
+		if item.ListType == source.ListType && item.ListID == source.ListID && item.UserID == source.UserID {
+			return existing
+		}
+	}
+	out := make([]SourceList, len(existing), len(existing)+1)
+	copy(out, existing)
+	return append(out, source)
+}
+
+// dedupeItems merges items that identify the same title across lists, keeping
+// first-seen order: IMDb id first, then TMDB id, then title|year|media type.
+// Duplicate items contribute their source lists to the kept item.
+func dedupeItems(items []Item) []Item {
+	seenIMDb := make(map[string]int)
+	seenTMDB := make(map[string]int)
+	seenTitle := make(map[string]int)
+	unique := make([]Item, 0, len(items))
+
+	for _, item := range items {
+		index := -1
+		switch {
+		case item.IMDBID != nil && *item.IMDBID != "":
+			if existing, ok := seenIMDb[*item.IMDBID]; ok {
+				index = existing
+			} else {
+				seenIMDb[*item.IMDBID] = len(unique)
+			}
+		case item.TMDBID != nil && *item.TMDBID != "":
+			if existing, ok := seenTMDB[*item.TMDBID]; ok {
+				index = existing
+			} else {
+				seenTMDB[*item.TMDBID] = len(unique)
+			}
+		default:
+			year := ""
+			if item.Year != nil {
+				year = fmt.Sprintf("%d", *item.Year)
+			}
+			key := item.Title + "|" + year + "|" + item.MediaType
+			if existing, ok := seenTitle[key]; ok {
+				index = existing
+			} else {
+				seenTitle[key] = len(unique)
+			}
+		}
+
+		if index >= 0 {
+			for _, source := range item.SourceLists {
+				unique[index].SourceLists = appendSourceList(unique[index].SourceLists, source)
+			}
+			continue
+		}
+		copied := item
+		copied.SourceLists = append([]SourceList(nil), item.SourceLists...)
+		unique = append(unique, copied)
+	}
+	return unique
 }
 
 // loadLists returns the configured lists.

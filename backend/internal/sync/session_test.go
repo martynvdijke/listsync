@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"regexp"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -261,7 +262,11 @@ func matchingProcessor(itemStore ItemStore) *Processor {
 }
 
 func movieItemWithID(title string) Item {
-	return Item{Title: title, MediaType: "movie", TMDBID: strPtr("10")}
+	id := 10
+	if len(title) > 0 {
+		id += int(title[0] - 'A')
+	}
+	return Item{Title: title, MediaType: "movie", TMDBID: strPtr(strconv.Itoa(id))}
 }
 
 // --- tests ---------------------------------------------------------------
@@ -269,8 +274,8 @@ func movieItemWithID(title string) Item {
 func TestRunSyncHappyPath(t *testing.T) {
 	st := newFakeSessionStore()
 	fetch := newFakeFetch()
-	fetch.items["imdb:a"] = []Item{movieItemWithID("A")}
-	fetch.items["imdb:b"] = []Item{movieItemWithID("B")}
+	fetch.items["imdb:a"] = []Item{{Title: "A", MediaType: "movie", TMDBID: strPtr("10")}}
+	fetch.items["imdb:b"] = []Item{{Title: "B", MediaType: "movie", TMDBID: strPtr("11")}}
 	itemStore := newFakeStore()
 	notifier := &fakeNotifier{}
 
@@ -385,7 +390,11 @@ func TestRunSyncCancellationKeepsPartialResults(t *testing.T) {
 		},
 	}
 	fetch := newFakeFetch()
-	fetch.items["imdb:a"] = []Item{movieItemWithID("A"), movieItemWithID("B"), movieItemWithID("C")}
+	fetch.items["imdb:a"] = []Item{
+		{Title: "A", MediaType: "movie", TMDBID: strPtr("10")},
+		{Title: "B", MediaType: "movie", TMDBID: strPtr("11")},
+		{Title: "C", MediaType: "movie", TMDBID: strPtr("12")},
+	}
 	st := newFakeSessionStore()
 	sessions := NewSessions(st, newProcessor(media, &fakeMetadata{}, newFakeStore()), fetch.fetch, NoopNotifier{}, testLogger())
 	sessions.SetListSource(fakeListSource{lists: []ListRef{{ListType: "imdb", ListID: "a"}}})
@@ -630,6 +639,81 @@ func TestRunSyncMixedTypeSummaryStored(t *testing.T) {
 	calls := st.syncListCalls()
 	if len(calls) != 1 || calls[0].listType != "multiple(2 types)" || calls[0].listID != "imdb:a,trakt:b" {
 		t.Fatalf("sync list calls = %+v", calls)
+	}
+}
+
+func TestRunSyncAttachesSourceListsAndDedupes(t *testing.T) {
+	st := newFakeSessionStore()
+	listA := ListRef{ListType: "imdb", ListID: "a"}
+	listB := ListRef{ListType: "imdb", ListID: "b"}
+	st.setUser(listA, "7")
+
+	shared := Item{Title: "Shared", MediaType: "movie", TMDBID: strPtr("40"), IMDBID: strPtr("tt0000002")}
+	fetch := newFakeFetch()
+	fetch.items["imdb:a"] = []Item{
+		{Title: "A", MediaType: "movie", TMDBID: strPtr("30"), IMDBID: strPtr("tt0000001")},
+		shared,
+		{Title: "Dup", MediaType: "movie", TMDBID: strPtr("30"), IMDBID: strPtr("tt0000001")}, // same list, same title
+	}
+	fetch.items["imdb:b"] = []Item{
+		shared,
+		{Title: "B", MediaType: "movie", TMDBID: strPtr("20")},
+	}
+
+	itemStore := newFakeStore()
+	media := &fakeMedia{byIDFn: func(context.Context, int, string) (*seerr.MediaMatch, error) {
+		return match(10, "movie"), nil
+	}}
+	sessions := NewSessions(st, newProcessor(media, &fakeMetadata{}, itemStore), fetch.fetch, NoopNotifier{}, testLogger())
+	sessions.SetListSource(fakeListSource{lists: []ListRef{listA, listB}})
+
+	results, err := sessions.RunSync(context.Background(), RunOptions{})
+	if err != nil {
+		t.Fatalf("RunSync: %v", err)
+	}
+	if results.Requested != 3 {
+		t.Fatalf("requested = %d, want 3 unique items", results.Requested)
+	}
+
+	// Every synced_items save carries exactly one source list; the shared item
+	// is saved once per list, and list A's requester is used.
+	savedByTitle := map[string][]store.SaveSyncResultParams{}
+	for _, save := range itemStore.saves {
+		savedByTitle[save.Title] = append(savedByTitle[save.Title], save)
+	}
+	if got := len(savedByTitle["Shared"]); got != 2 {
+		t.Fatalf("shared saved %d times, want 2", got)
+	}
+	sources := map[string]bool{}
+	for _, save := range savedByTitle["Shared"] {
+		for _, src := range save.Sources {
+			sources[src.ListType+":"+src.ListID+":"+src.UserID] = true
+		}
+	}
+	if !sources["imdb:a:7"] || !sources["imdb:b:1"] {
+		t.Fatalf("shared sources = %v, want imdb:a:7 and imdb:b:1", sources)
+	}
+	if len(savedByTitle["A"]) != 1 || len(savedByTitle["B"]) != 1 {
+		t.Fatalf("item saves = %+v", savedByTitle)
+	}
+
+	// One sync_items row per source, all carrying list linkage.
+	if len(itemStore.adds) != 4 {
+		t.Fatalf("sync_items rows = %d, want 4", len(itemStore.adds))
+	}
+	for _, add := range itemStore.adds {
+		if add.ListType == nil || add.ListID == nil {
+			t.Fatalf("sync item without list linkage: %+v", add)
+		}
+	}
+
+	// The shared item requests as both requesters.
+	requesters := map[string]bool{}
+	for _, user := range media.movieCalls {
+		requesters[user] = true
+	}
+	if !requesters["7"] || !requesters["1"] {
+		t.Fatalf("request users = %v, want both 7 and 1", media.movieCalls)
 	}
 }
 

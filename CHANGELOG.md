@@ -1,3 +1,10 @@
+## [2.3.10](https://github.com/martynvdijke/listsync/compare/v2.3.9...v2.3.10) (2026-12-21)
+
+
+### Bug Fixes
+
+* **sync:** attach source lists and dedupe full-sync items ([53fdaf1](https://github.com/martynvdijke/listsync/commit/53fdaf149035895d03610e6b1ca615890fbaa19d))
+
 ## [2.3.9](https://github.com/martynvdijke/listsync/compare/v2.3.8...v2.3.9) (2026-12-21)
 
 ## [2.3.8](https://github.com/martynvdijke/listsync/compare/v2.3.7...v2.3.8) (2026-12-20)

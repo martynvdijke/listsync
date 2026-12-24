@@ -1,3 +1,10 @@
+# [2.4.0](https://github.com/martynvdijke/listsync/compare/v2.3.10...v2.4.0) (2026-12-24)
+
+
+### Features
+
+* **mcp:** add read-only MCP server ([#71](https://github.com/martynvdijke/listsync/issues/71)) ([7cc0cff](https://github.com/martynvdijke/listsync/commit/7cc0cff535106fa7241adc37732751cbae88c453))
+
 ## [2.3.10](https://github.com/martynvdijke/listsync/compare/v2.3.9...v2.3.10) (2026-12-21)
 
 

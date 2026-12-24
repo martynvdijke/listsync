@@ -90,7 +90,11 @@ type Store interface {
 
 // Options configures the HTTP API.
 type Options struct {
-	APIToken       string
+	APIToken string
+	// MCPToken is the dedicated bearer token for POST /api/mcp. APIToken is
+	// accepted there as well; both are compared in constant time. A browser
+	// session, OIDC cookie or forward-auth identity never authenticates MCP.
+	MCPToken       string
 	AllowedOrigins []string
 	Logger         *slog.Logger
 	Settings       *settings.Reader
@@ -136,6 +140,7 @@ func New(st Store, opts Options) (http.Handler, error) {
 	server := &server{
 		store:          st,
 		token:          strings.TrimSpace(opts.APIToken),
+		mcpToken:       strings.TrimSpace(opts.MCPToken),
 		allowedOrigins: make(map[string]struct{}, len(opts.AllowedOrigins)),
 		logger:         logger,
 		settings:       opts.Settings,
@@ -162,6 +167,9 @@ func New(st Store, opts Options) (http.Handler, error) {
 	mux.HandleFunc("GET /api/system/health", server.handleHealth)
 	mux.HandleFunc("GET /api/system/database/test", server.handleDatabaseTest)
 	mux.HandleFunc("GET /api/setup/status", server.handleSetupStatus)
+	// Read-only Model Context Protocol server (JSON-RPC 2.0 over POST). It is
+	// token-only machine traffic, handled outside the cookie/OIDC session gate.
+	mux.HandleFunc("POST /api/mcp", server.handleMCP)
 	mux.HandleFunc("GET /api/lists", server.handleLists)
 	mux.HandleFunc("GET /api/lists/debug", server.handleListsDebug)
 	mux.HandleFunc("GET /api/lists/", server.handleListSubresource)
@@ -269,6 +277,7 @@ func New(st Store, opts Options) (http.Handler, error) {
 type server struct {
 	store          Store
 	token          string
+	mcpToken       string
 	allowedOrigins map[string]struct{}
 	logger         *slog.Logger
 	settings       *settings.Reader
@@ -316,6 +325,18 @@ func (s *server) wrap(next http.Handler) http.Handler {
 	mux, isMux := next.(*http.ServeMux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		s.setCORS(w, r)
+		// The MCP endpoint is POST-only. Answer other methods with 405 and an
+		// Allow header before CORS preflight or the static catch-all can claim
+		// the path.
+		if r.URL.Path == "/api/mcp" && r.Method != http.MethodPost {
+			w.Header().Set("Allow", "POST")
+			writeJSON(w, http.StatusMethodNotAllowed, rpcResponse{
+				JSONRPC: "2.0",
+				ID:      rpcNullID,
+				Error:   &rpcError{Code: -32600, Message: "method not allowed; use POST"},
+			})
+			return
+		}
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)
 			return

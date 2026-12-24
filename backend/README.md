@@ -26,6 +26,7 @@ API surface the Nuxt app calls. Every list provider is implemented in Go under
 | `GET /api/lists/debug` | Raw list debug view |
 | `GET /api/lists/{type}/{id}/items` | Items for one list, including poster URLs |
 | `GET /api/items` | All synced items with filters and pagination |
+| `POST /api/mcp` | Read-only MCP server (JSON-RPC 2.0 over Streamable HTTP, bearer token) |
 | `GET /api/items/enriched` | Items with provider metadata and poster URLs |
 | `GET /api/processed` | Items already processed in the current cycle |
 | `GET /api/successful` | Items requested successfully |
@@ -171,7 +172,8 @@ separate Nuxt origin, proxy or Node runtime is involved.
 | `LISTS_SYNC_PORT` | `4222` | Bind port |
 | `LISTS_SYNC_DB` | `data/list_sync.db` | SQLite database (created when absent) |
 | `LISTS_SYNC_ENV_FILE` | `.env` | Used by `/api/setup/status` |
-| `LISTS_SYNC_API_TOKEN` | unset | Optional bearer token for non-browser API callers |
+| `LISTS_SYNC_API_TOKEN` | unset | Optional bearer token for non-browser API callers (also accepted by `/api/mcp`) |
+| `LISTS_SYNC_MCP_TOKEN` | unset | Dedicated bearer token for `POST /api/mcp`; works alongside or instead of `LISTS_SYNC_API_TOKEN` |
 | `CORS_ALLOWED_ORIGINS` | unset | Comma-separated opt-in browser origins |
 | `LISTS_SYNC_DATA_DIR` | unset | Sync request and cancel files; defaults to the database's directory |
 | `LISTS_SYNC_ENGINE_ENABLED` | `true` | Run syncs in the Go process; set `false` for a read-only API |
@@ -237,6 +239,71 @@ created on first run if it is missing.
 
 `/api/system/health` stays public so container health checks keep working when
 a token is configured.
+
+## MCP Server
+
+ListSync exposes a read-only [Model Context Protocol](https://modelcontextprotocol.io/)
+server over Streamable HTTP at `POST /api/mcp` (JSON-RPC 2.0, no SSE). Only
+`POST` is accepted; other methods answer `405` with `Allow: POST`.
+
+Authentication is a static shared bearer token, compared in constant time:
+
+```
+Authorization: Bearer <LISTS_SYNC_MCP_TOKEN or LISTS_SYNC_API_TOKEN>
+```
+
+Set `LISTS_SYNC_MCP_TOKEN` for MCP clients; `LISTS_SYNC_API_TOKEN` is accepted
+as well. A missing or invalid token returns `401` JSON with
+`WWW-Authenticate: Bearer`. `POST /api/mcp` is token-only even when OIDC or
+forward auth gates the rest of the app: browser cookies, OIDC sessions,
+forward-auth identity headers, CSRF and login redirects never authenticate or
+block this route. If neither token is configured, every request is rejected.
+
+Supported methods: `initialize` (negotiates protocol version across
+`2024-11-05`, `2025-03-26`, `2025-06-18` and `2025-11-25`, reports
+`serverInfo.name = "listsync"`, `serverInfo.version = "1.0.0"` and
+`capabilities.tools.listChanged = false`), `notifications/initialized`
+(`202` with no body), `ping`, `tools/list` and `tools/call`. Responses set
+`MCP-Protocol-Version` and `Cache-Control: no-store`; JSON-RPC batch arrays are
+rejected, and bodies over 4 MiB return `413`. Unknown tools and malformed
+arguments return JSON-RPC `-32602`; tool-level failures are returned as MCP
+results with `isError: true`.
+
+Available read-only tools (every result carries both `structuredContent` and
+text JSON content; `limit` defaults to 50 and is clamped to 200):
+
+| Tool | Description |
+|---|---|
+| `list_lists` | Configured lists with type, URL, display name, item count and last sync; optional `type` filter |
+| `list_items` | Synced items filtered by `list_type`, `list_id`, `media_type`, `status`, `search`, `limit`, `offset` |
+| `sync_status` | Latest sync summary and the current in-progress sync session |
+| `list_sync_sessions` | Recent sync sessions with status, duration, result buckets and lists; filters `type`, `start_date`, `end_date` |
+| `list_attention_items` | Items queued as requests (`requested`), failed items (`failed`) or both (`all`) |
+| `get_stats` | Aggregate sync stats, data quality, status breakdown and sync history summary |
+
+No tool exposes passwords, API tokens, cookies or other settings secrets.
+
+Example OpenCode remote MCP configuration (with the token exported as
+`LISTS_SYNC_MCP_TOKEN` in the environment running OpenCode):
+
+```json
+{
+ "mcp": {
+   "servers": {
+     "listsync": {
+       "type": "remote",
+       "url": "https://listsync.vandijke.xyz/api/mcp",
+       "headers": {
+         "Authorization": "Bearer {env:LISTS_SYNC_MCP_TOKEN}"
+       },
+       "oauth": false,
+       "disabled": false,
+       "codemode": false
+     }
+   }
+ }
+}
+```
 
 ## Test
 

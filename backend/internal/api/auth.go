@@ -299,9 +299,47 @@ func (s *server) tokenValid(r *http.Request) bool {
 	return subtle.ConstantTimeCompare([]byte(strings.TrimSpace(value)), []byte(s.token)) == 1
 }
 
+// mcpTokenValid reports whether the request carries a constant-time Bearer
+// match for either the dedicated MCP token or the general API token. An
+// unconfigured token never matches. Only the Authorization header is consulted:
+// cookies, OIDC sessions and forward-auth identity headers are ignored.
+func (s *server) mcpTokenValid(r *http.Request) bool {
+	scheme, value, ok := strings.Cut(r.Header.Get("Authorization"), " ")
+	if !ok || !strings.EqualFold(scheme, "Bearer") {
+		return false
+	}
+	token := strings.TrimSpace(value)
+	if token == "" {
+		return false
+	}
+	matched := false
+	for _, candidate := range []string{s.mcpToken, s.token} {
+		if candidate != "" && subtle.ConstantTimeCompare([]byte(token), []byte(candidate)) == 1 {
+			matched = true
+		}
+	}
+	return matched
+}
+
 // authGate applies the OIDC and forward-auth rules. It returns false when it
 // has already written a response.
 func (s *server) authGate(w http.ResponseWriter, r *http.Request, identity authIdentity) bool {
+	// POST /api/mcp is machine-to-machine only: a static bearer token is the
+	// sole credential, even when OIDC or forward auth gates the rest of the
+	// app. It never redirects and never accepts a browser session.
+	if r.URL.Path == "/api/mcp" {
+		if s.mcpTokenValid(r) {
+			return true
+		}
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		writeJSON(w, http.StatusUnauthorized, rpcResponse{
+			JSONRPC: "2.0",
+			ID:      rpcNullID,
+			Error:   &rpcError{Code: -32001, Message: "unauthorized"},
+		})
+		return false
+	}
+
 	tokenOK := s.tokenValid(r)
 	gating := s.authMode == authModeForward || s.oidc.Enabled()
 

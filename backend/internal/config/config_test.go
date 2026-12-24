@@ -38,6 +38,7 @@ func TestLoadParsesValues(t *testing.T) {
 	t.Setenv("LISTS_SYNC_PORT", "4321")
 	t.Setenv("LISTS_SYNC_DB", "/tmp/listsync.db")
 	t.Setenv("LISTS_SYNC_API_TOKEN", "  secret  ")
+	t.Setenv("LISTS_SYNC_MCP_TOKEN", "  mcp-secret  ")
 	t.Setenv("CORS_ALLOWED_ORIGINS", "https://one.example, https://two.example ")
 
 	cfg, err := Load()
@@ -49,6 +50,9 @@ func TestLoadParsesValues(t *testing.T) {
 	}
 	if cfg.APIToken != "secret" {
 		t.Fatalf("APIToken = %q", cfg.APIToken)
+	}
+	if cfg.MCPToken != "mcp-secret" {
+		t.Fatalf("MCPToken = %q", cfg.MCPToken)
 	}
 	if len(cfg.AllowedOrigins) != 2 {
 		t.Fatalf("AllowedOrigins = %#v", cfg.AllowedOrigins)

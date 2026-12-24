@@ -23,6 +23,7 @@ type Config struct {
 	DatabasePath    string
 	EnvFile         string
 	APIToken        string
+	MCPToken        string
 	AllowedOrigins  []string
 	ShutdownTimeout time.Duration
 
@@ -65,6 +66,7 @@ func Load() (Config, error) {
 		DatabasePath:    envOr("LISTS_SYNC_DB", "data/list_sync.db"),
 		EnvFile:         envOr("LISTS_SYNC_ENV_FILE", ".env"),
 		APIToken:        strings.TrimSpace(os.Getenv("LISTS_SYNC_API_TOKEN")),
+		MCPToken:        strings.TrimSpace(os.Getenv("LISTS_SYNC_MCP_TOKEN")),
 		AllowedOrigins:  splitList(os.Getenv("CORS_ALLOWED_ORIGINS")),
 		ShutdownTimeout: 10 * time.Second,
 		EngineEnabled:   envBoolDefault("LISTS_SYNC_ENGINE_ENABLED", true),

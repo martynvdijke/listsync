@@ -72,6 +72,7 @@ func main() {
 
 	handler, err := api.New(db, api.Options{
 		APIToken:       cfg.APIToken,
+		MCPToken:       cfg.MCPToken,
 		AllowedOrigins: cfg.AllowedOrigins,
 		Logger:         logger,
 		DataDir:        cfg.DataDir,

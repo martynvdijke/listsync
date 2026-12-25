@@ -258,7 +258,7 @@ func TestMCPProtocol(t *testing.T) {
 		}
 	})
 
-	t.Run("tools/list exposes read-only tools", func(t *testing.T) {
+	t.Run("tools/list exposes read and write tools", func(t *testing.T) {
 		recorder := mcpCall(t, handler, "mcp-secret", "tools/list", nil)
 		if recorder.Code != http.StatusOK {
 			t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
@@ -281,13 +281,23 @@ func TestMCPProtocol(t *testing.T) {
 				t.Errorf("tool %q properties missing", name)
 			}
 		}
-		for _, want := range []string{"list_lists", "list_items", "sync_status", "list_sync_sessions", "list_attention_items", "get_stats"} {
+		for _, want := range []string{
+			"list_lists", "list_items", "sync_status", "list_sync_sessions", "list_attention_items", "get_stats",
+			"add_list", "update_list_user", "delete_list", "request_media", "sync_seerr_users",
+			"trigger_sync", "cancel_sync", "set_sync_interval", "populate_sync_interval_from_env",
+			"register_push", "unregister_push", "cleanup_image_cache",
+		} {
 			if !names[want] {
 				t.Errorf("missing tool %q in %#v", want, names)
 			}
 		}
-		if len(names) > 6 {
-			t.Errorf("expected at most 6 tools, got %d: %#v", len(names), names)
+		for _, forbidden := range []string{"update_settings", "setup_migrate", "push_test", "delete_account", "api_token"} {
+			if names[forbidden] {
+				t.Errorf("forbidden tool %q exposed", forbidden)
+			}
+		}
+		if len(names) != 18 {
+			t.Errorf("expected 18 tools, got %d: %#v", len(names), names)
 		}
 	})
 

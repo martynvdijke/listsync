@@ -167,8 +167,9 @@ func New(st Store, opts Options) (http.Handler, error) {
 	mux.HandleFunc("GET /api/system/health", server.handleHealth)
 	mux.HandleFunc("GET /api/system/database/test", server.handleDatabaseTest)
 	mux.HandleFunc("GET /api/setup/status", server.handleSetupStatus)
-	// Read-only Model Context Protocol server (JSON-RPC 2.0 over POST). It is
-	// token-only machine traffic, handled outside the cookie/OIDC session gate.
+	// Model Context Protocol server (JSON-RPC 2.0 over POST; read and safe write
+	// tools). It is token-only machine traffic, handled outside the cookie/OIDC
+	// session gate.
 	mux.HandleFunc("POST /api/mcp", server.handleMCP)
 	mux.HandleFunc("GET /api/lists", server.handleLists)
 	mux.HandleFunc("GET /api/lists/debug", server.handleListsDebug)

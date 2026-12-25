@@ -59,10 +59,12 @@ type mcpInvalidArgsError struct{ message string }
 
 func (e *mcpInvalidArgsError) Error() string { return e.message }
 
-// handleMCP serves POST /api/mcp, a read-only Model Context Protocol server
-// over Streamable HTTP (JSON-RPC 2.0). Authentication is enforced by
-// mcpTokenValid in authGate: only a static bearer token is accepted, never a
-// browser cookie, OIDC session or redirect.
+// handleMCP serves POST /api/mcp, a Model Context Protocol server (read and
+// safe write tools) over Streamable HTTP (JSON-RPC 2.0). Authentication is
+// enforced by mcpTokenValid in authGate: only a static bearer token is accepted,
+// never a browser cookie, OIDC session or redirect. Write tools reuse the REST
+// handlers with a cleared identity context, so bearer MCP traffic never inherits
+// a browser or forward-auth user.
 func (s *server) handleMCP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
@@ -181,7 +183,7 @@ func (s *server) dispatchMCP(ctx context.Context, req rpcRequest) (any, *rpcErro
 				"name":    mcpServerName,
 				"version": mcpServerVersion,
 			},
-			"instructions": "Read-only access to this ListSync instance: configured lists, synced items, requested or failed items, sync status and history, and aggregate stats. Use list_lists to see configured lists, list_items to search synced items, sync_status for the current/latest sync, list_sync_sessions for recent runs, list_attention_items for requested or failed items, and get_stats for aggregate metrics.",
+			"instructions": "Access to this ListSync instance: read configured lists, synced items, requested or failed items, sync status and history, and aggregate stats, and perform safe write actions such as adding/updating/deleting lists, requesting media in Seerr, syncing Seerr users, triggering/cancelling syncs, setting the sync interval, managing push registrations and cleaning the image cache. Use list_lists to see configured lists, list_items to search synced items, sync_status for the current/latest sync, list_sync_sessions for recent runs, list_attention_items for requested or failed items, and get_stats for aggregate metrics. Raw settings, setup/migrate routes, push test sends and secrets are not exposed.",
 		}, nil
 
 	case "ping":
@@ -273,7 +275,7 @@ func mcpOffsetSchema() map[string]any {
 }
 
 func mcpToolDefinitions() []map[string]any {
-	return []map[string]any{
+	readTools := []map[string]any{
 		{
 			"name":        "list_lists",
 			"description": "List configured watchlists with their type, URL, display name, item count, last sync time and assigned Seerr user.",
@@ -332,6 +334,7 @@ func mcpToolDefinitions() []map[string]any {
 			"inputSchema": mcpInputSchema(map[string]any{}),
 		},
 	}
+	return append(readTools, mcpWriteToolDefinitions()...)
 }
 
 func mcpToolExists(name string) bool {
@@ -388,6 +391,30 @@ func (s *server) callMCPTool(ctx context.Context, name string, rawArgs json.RawM
 		return s.mcpListAttentionItems(ctx, rawArgs)
 	case "get_stats":
 		return s.mcpGetStats(ctx)
+	case "add_list":
+		return s.mcpAddList(ctx, rawArgs)
+	case "update_list_user":
+		return s.mcpUpdateListUser(ctx, rawArgs)
+	case "delete_list":
+		return s.mcpDeleteList(ctx, rawArgs)
+	case "request_media":
+		return s.mcpRequestMedia(ctx, rawArgs)
+	case "sync_seerr_users":
+		return s.mcpSyncSeerrUsers(ctx, rawArgs)
+	case "trigger_sync":
+		return s.mcpTriggerSync(ctx, rawArgs)
+	case "cancel_sync":
+		return s.mcpCancelSync(ctx, rawArgs)
+	case "set_sync_interval":
+		return s.mcpSetSyncInterval(ctx, rawArgs)
+	case "populate_sync_interval_from_env":
+		return s.mcpPopulateSyncIntervalFromEnv(ctx, rawArgs)
+	case "register_push":
+		return s.mcpRegisterPush(ctx, rawArgs)
+	case "unregister_push":
+		return s.mcpUnregisterPush(ctx, rawArgs)
+	case "cleanup_image_cache":
+		return s.mcpCleanupImageCache(ctx, rawArgs)
 	default:
 		return nil, fmt.Errorf("unknown tool: %s", name)
 	}

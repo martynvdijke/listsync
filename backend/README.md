@@ -26,7 +26,7 @@ API surface the Nuxt app calls. Every list provider is implemented in Go under
 | `GET /api/lists/debug` | Raw list debug view |
 | `GET /api/lists/{type}/{id}/items` | Items for one list, including poster URLs |
 | `GET /api/items` | All synced items with filters and pagination |
-| `POST /api/mcp` | Read-only MCP server (JSON-RPC 2.0 over Streamable HTTP, bearer token) |
+| `POST /api/mcp` | MCP server (read and safe write tools, JSON-RPC 2.0 over Streamable HTTP, bearer token) |
 | `GET /api/items/enriched` | Items with provider metadata and poster URLs |
 | `GET /api/processed` | Items already processed in the current cycle |
 | `GET /api/successful` | Items requested successfully |
@@ -242,9 +242,10 @@ a token is configured.
 
 ## MCP Server
 
-ListSync exposes a read-only [Model Context Protocol](https://modelcontextprotocol.io/)
-server over Streamable HTTP at `POST /api/mcp` (JSON-RPC 2.0, no SSE). Only
-`POST` is accepted; other methods answer `405` with `Allow: POST`.
+ListSync exposes a [Model Context Protocol](https://modelcontextprotocol.io/)
+server with read and safe write tools over Streamable HTTP at `POST /api/mcp`
+(JSON-RPC 2.0, no SSE). Only `POST` is accepted; other methods answer `405`
+with `Allow: POST`.
 
 Authentication is a static shared bearer token, compared in constant time:
 
@@ -269,8 +270,8 @@ rejected, and bodies over 4 MiB return `413`. Unknown tools and malformed
 arguments return JSON-RPC `-32602`; tool-level failures are returned as MCP
 results with `isError: true`.
 
-Available read-only tools (every result carries both `structuredContent` and
-text JSON content; `limit` defaults to 50 and is clamped to 200):
+Available read tools (every result carries both `structuredContent` and text
+JSON content; `limit` defaults to 50 and is clamped to 200):
 
 | Tool | Description |
 |---|---|
@@ -281,7 +282,26 @@ text JSON content; `limit` defaults to 50 and is clamped to 200):
 | `list_attention_items` | Items queued as requests (`requested`), failed items (`failed`) or both (`all`) |
 | `get_stats` | Aggregate sync stats, data quality, status breakdown and sync history summary |
 
-No tool exposes passwords, API tokens, cookies or other settings secrets.
+Available write tools (same validation, side effects and errors as the REST
+handlers; bearer token maps to the operator, never a browser/forward-auth user):
+
+| Tool | Description |
+|---|---|
+| `add_list` | Add a list from `list_type`, `list_id` and optional `user_id` |
+| `update_list_user` | Change the Seerr user for a configured list |
+| `delete_list` | Delete a configured list by `list_type` and `list_id` |
+| `request_media` | Request a movie/TV show in Seerr by `tmdb_id`, optional `media_type` and `is_4k` |
+| `sync_seerr_users` | Re-sync Seerr users into ListSync |
+| `trigger_sync` | Trigger a full sync or, with `list_type` + `list_id`, a single-list sync |
+| `cancel_sync` | Cancel the running sync (optional `job_id`, default `current`) |
+| `set_sync_interval` | Set the sync interval in hours (0 < hours <= 8760) |
+| `populate_sync_interval_from_env` | Populate the sync interval from `SYNC_INTERVAL` |
+| `register_push` | Register a browser push token (optional `user_agent`) |
+| `unregister_push` | Unregister a browser push token |
+| `cleanup_image_cache` | Remove cached images older than `hours` (default 720, min 24) |
+
+No tool exposes passwords, API tokens, cookies, raw settings, setup/migrate
+routes, push test sends or other secrets.
 
 Example OpenCode remote MCP configuration (with the token exported as
 `LISTS_SYNC_MCP_TOKEN` in the environment running OpenCode):

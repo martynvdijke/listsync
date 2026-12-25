@@ -1,3 +1,10 @@
+# [2.5.0](https://github.com/martynvdijke/listsync/compare/v2.4.0...v2.5.0) (2026-12-25)
+
+
+### Features
+
+* **mcp:** add write-capable MCP tools for listsync ([#72](https://github.com/martynvdijke/listsync/issues/72)) ([b9a6271](https://github.com/martynvdijke/listsync/commit/b9a6271df92a566d4c22d7b85f12ccac4f36dae5))
+
 # [2.4.0](https://github.com/martynvdijke/listsync/compare/v2.3.10...v2.4.0) (2026-12-24)
 
 

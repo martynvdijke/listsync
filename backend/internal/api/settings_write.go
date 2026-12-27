@@ -86,6 +86,31 @@ func (s *server) handleSettingsConfigUpdate(w http.ResponseWriter, r *http.Reque
 		}
 	}
 
+	auditKeys := make([]string, 0, len(settings))
+	sensitiveKeys := make([]string, 0)
+	for key := range settings {
+		auditKeys = append(auditKeys, key)
+		if secret.IsSensitive(key) {
+			sensitiveKeys = append(sensitiveKeys, key)
+		}
+	}
+	sort.Strings(auditKeys)
+	sort.Strings(sensitiveKeys)
+	_, syncIntervalMirrored := settings["sync_interval"]
+	s.recordAudit(r, auditEvent{
+		Action:     "settings.update",
+		EntityType: "settings",
+		EntityID:   "config",
+		Summary:    fmt.Sprintf("%s updated %d setting(s): %s", s.actorLabel(r), len(settings), strings.Join(auditKeys, ", ")),
+		Metadata: map[string]any{
+			"keys":                   auditKeys,
+			"sensitive_keys":         sensitiveKeys,
+			"settings_updated":       len(settings),
+			"sync_interval_mirrored": syncIntervalMirrored,
+		},
+		HTTPStatus: http.StatusOK,
+		Outcome:    "success",
+	})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success":          true,
 		"message":          "Settings saved successfully to database. Changes are active immediately!",

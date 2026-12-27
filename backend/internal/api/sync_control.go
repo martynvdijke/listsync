@@ -122,6 +122,39 @@ func (s *server) handleSyncTrigger(w http.ResponseWriter, r *http.Request) {
 		message = triggerErr.Error()
 	}
 
+	action := "sync.trigger"
+	if syncType == "single" {
+		action = "sync.single"
+	}
+	outcome := "success"
+	if triggerErr != nil {
+		outcome = "failure"
+	}
+	entityID := ""
+	metadata := map[string]any{
+		"sync_type": syncType,
+		"success":   success,
+	}
+	if syncType == "single" && targetList != nil {
+		lt, _ := targetList["list_type"].(string)
+		li, _ := targetList["list_id"].(string)
+		entityID = lt + ":" + li
+		metadata["list_type"] = lt
+		metadata["list_id"] = li
+	}
+	if triggerErr != nil {
+		metadata["error"] = triggerErr.Error()
+	}
+	s.recordAudit(r, auditEvent{
+		Action:     action,
+		EntityType: "sync",
+		EntityID:   entityID,
+		Summary:    fmt.Sprintf("%s triggered %s sync%s", s.actorLabel(r), syncType, map[bool]string{true: " (failed)", false: ""}[triggerErr != nil]),
+		Metadata:   metadata,
+		HTTPStatus: http.StatusOK,
+		Outcome:    outcome,
+	})
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success":      success,
 		"sync_type":    syncType,
@@ -245,6 +278,15 @@ func (s *server) handleSyncCancel(w http.ResponseWriter, r *http.Request) {
 		running, sessionID, _ = s.syncController.Running()
 	}
 	if !running {
+		s.recordAudit(r, auditEvent{
+			Action:     "sync.cancel",
+			EntityType: "sync",
+			EntityID:   jobID,
+			Summary:    fmt.Sprintf("%s attempted to cancel sync %s but no sync was running", s.actorLabel(r), jobID),
+			Metadata:   map[string]any{"job_id": jobID, "success": false, "reason": "no_sync_running"},
+			HTTPStatus: http.StatusOK,
+			Outcome:    "failure",
+		})
 		writeJSON(w, http.StatusOK, map[string]any{
 			"success":   false,
 			"message":   "No sync is currently running",
@@ -255,6 +297,15 @@ func (s *server) handleSyncCancel(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := s.syncController.Cancel(r.Context(), jobID); err != nil {
+		s.recordAudit(r, auditEvent{
+			Action:     "sync.cancel",
+			EntityType: "sync",
+			EntityID:   jobID,
+			Summary:    fmt.Sprintf("%s failed to cancel sync %s", s.actorLabel(r), jobID),
+			Metadata:   map[string]any{"job_id": jobID, "session_id": sessionID, "success": false, "error": err.Error()},
+			HTTPStatus: http.StatusOK,
+			Outcome:    "failure",
+		})
 		writeJSON(w, http.StatusOK, map[string]any{
 			"success":   false,
 			"message":   err.Error(),
@@ -274,6 +325,16 @@ func (s *server) handleSyncCancel(w http.ResponseWriter, r *http.Request) {
 		interval = 1
 	}
 	pause := now.UTC().Add(time.Duration(interval * float64(time.Hour)))
+
+	s.recordAudit(r, auditEvent{
+		Action:     "sync.cancel",
+		EntityType: "sync",
+		EntityID:   jobID,
+		Summary:    fmt.Sprintf("%s cancelled sync %s", s.actorLabel(r), jobID),
+		Metadata:   map[string]any{"job_id": jobID, "session_id": sessionID, "success": true},
+		HTTPStatus: http.StatusOK,
+		Outcome:    "success",
+	})
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success":            true,

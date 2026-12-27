@@ -391,3 +391,11 @@ func TestSeerrConfigNotConfigured(t *testing.T) {
 		t.Fatalf("body = %#v", body)
 	}
 }
+
+func (*seerrTestStore) RecordAudit(context.Context, store.AuditEntry) (int64, error) {
+	return 0, nil
+}
+
+func (*seerrTestStore) ListAudit(context.Context, store.AuditQuery) (store.AuditPage, error) {
+	return store.AuditPage{}, nil
+}

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"strconv"
 
@@ -64,6 +65,17 @@ func (s *server) handleImageCacheCleanupPost(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	s.recordAudit(r, auditEvent{
+		Action:     "images.cache.cleanup",
+		EntityType: "image_cache",
+		Summary:    fmt.Sprintf("%s cleaned %d expired image(s) older than %d hours", s.actorLabel(r), deleted, hours),
+		Metadata: map[string]any{
+			"hours":         hours,
+			"deleted_count": deleted,
+		},
+		HTTPStatus: http.StatusOK,
+		Outcome:    "success",
+	})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success":       true,
 		"deleted_count": deleted,
@@ -87,6 +99,18 @@ func (s *server) handleImageCacheCleanupDelete(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	s.recordAudit(r, auditEvent{
+		Action:     "images.cache.cleanup",
+		EntityType: "image_cache",
+		Summary:    fmt.Sprintf("%s cleaned %d expired image(s) older than %d hours", s.actorLabel(r), deleted, hours),
+		Metadata: map[string]any{
+			"hours":         hours,
+			"deleted_count": deleted,
+			"method":        "DELETE",
+		},
+		HTTPStatus: http.StatusOK,
+		Outcome:    "success",
+	})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"message":       "Cleaned up " + strconv.Itoa(deleted) + " expired images",
 		"deleted_count": deleted,

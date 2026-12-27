@@ -69,6 +69,25 @@ func (s *server) handleMediaRequest(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	auditResult := func(result, outcome string, overseerrID int) {
+		s.recordAudit(r, auditEvent{
+			Action:     "media.request",
+			EntityType: "media",
+			EntityID:   fmt.Sprintf("%s:%d", mediaType, tmdbID),
+			Summary:    fmt.Sprintf("%s requested %s %d (%s)", s.actorLabel(r), mediaType, tmdbID, result),
+			Metadata: map[string]any{
+				"tmdb_id":           tmdbID,
+				"media_type":        mediaType,
+				"overseerr_id":      overseerrID,
+				"is_4k":             is4k,
+				"requester_user_id": requesterUserID,
+				"result":            result,
+			},
+			HTTPStatus: http.StatusOK,
+			Outcome:    outcome,
+		})
+	}
+
 	client := seerrMediaClient{
 		baseURL:         strings.TrimRight(values.OverseerrURL, "/"),
 		apiKey:          values.OverseerrAPIKey,
@@ -82,6 +101,7 @@ func (s *server) handleMediaRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if notFound || mediaData == nil {
+		auditResult("not_found", "failure", 0)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"success": false,
 			"status":  "not_found",
@@ -92,6 +112,7 @@ func (s *server) handleMediaRequest(w http.ResponseWriter, r *http.Request) {
 
 	overseerrID, _ := seerrIntValue(mediaData["id"])
 	if overseerrID == 0 {
+		auditResult("error", "failure", 0)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"success": false,
 			"status":  "error",
@@ -108,6 +129,7 @@ func (s *server) handleMediaRequest(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if isRequested {
+		auditResult("already_requested", "success", overseerrID)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"success":      true,
 			"status":       "already_requested",
@@ -117,6 +139,7 @@ func (s *server) handleMediaRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if isAvailable {
+		auditResult("already_available", "success", overseerrID)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"success":      true,
 			"status":       "already_available",
@@ -129,6 +152,7 @@ func (s *server) handleMediaRequest(w http.ResponseWriter, r *http.Request) {
 	requestStatus := client.requestMedia(r.Context(), overseerrID, mediaType, is4k)
 	switch requestStatus {
 	case "success":
+		auditResult("requested", "success", overseerrID)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"success":      true,
 			"status":       "requested",
@@ -136,6 +160,7 @@ func (s *server) handleMediaRequest(w http.ResponseWriter, r *http.Request) {
 			"overseerr_id": overseerrID,
 		})
 	case "already_requested":
+		auditResult("already_requested", "success", overseerrID)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"success":      true,
 			"status":       "already_requested",
@@ -143,6 +168,7 @@ func (s *server) handleMediaRequest(w http.ResponseWriter, r *http.Request) {
 			"overseerr_id": overseerrID,
 		})
 	default:
+		auditResult("error", "failure", overseerrID)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"success":      false,
 			"status":       "error",

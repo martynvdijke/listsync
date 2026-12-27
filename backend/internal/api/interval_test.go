@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"github.com/martynvdijke/listsync/backend/internal/store"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -258,3 +259,11 @@ func TestSyncIntervalFromEnvStoreError(t *testing.T) {
 
 // guard against an accidental compile-time drift in the response type.
 var _ json.Marshaler = jsonFloat(0)
+
+func (*intervalTestStore) RecordAudit(context.Context, store.AuditEntry) (int64, error) {
+	return 0, nil
+}
+
+func (*intervalTestStore) ListAudit(context.Context, store.AuditQuery) (store.AuditPage, error) {
+	return store.AuditPage{}, nil
+}

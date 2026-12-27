@@ -442,3 +442,11 @@ func TestSyncControlResponsesAreJSON(t *testing.T) {
 		}
 	}
 }
+
+func (*syncTestStore) RecordAudit(context.Context, store.AuditEntry) (int64, error) {
+	return 0, nil
+}
+
+func (*syncTestStore) ListAudit(context.Context, store.AuditQuery) (store.AuditPage, error) {
+	return store.AuditPage{}, nil
+}

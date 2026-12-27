@@ -430,9 +430,22 @@ func redirectToLogin(w http.ResponseWriter, r *http.Request, notAllowed bool) {
 // destroyed by expiring the sealed cookie. The JSON body stays the same for the
 // static client.
 func (s *server) handleAuthLogout(w http.ResponseWriter, r *http.Request) {
+	identity := identityFromContext(r.Context())
 	if s.oidc.Enabled() {
 		s.oidc.ClearSession(w, s.secureRequest(r))
 	}
+	summary := "User signed out"
+	if identity.Email != "" {
+		summary = identity.Email + " signed out"
+	}
+	s.recordAudit(r, auditEvent{
+		Action:     "auth.logout",
+		EntityType: "user",
+		EntityID:   identity.Email,
+		Summary:    summary,
+		HTTPStatus: http.StatusOK,
+		Outcome:    "success",
+	})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success":      true,
 		"forward_auth": s.authMode == authModeForward,

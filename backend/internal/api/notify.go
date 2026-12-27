@@ -59,8 +59,31 @@ type NotificationTester struct {
 
 // handleNotificationTest wires the route's dependencies.
 func (s *server) handleNotificationTest(w http.ResponseWriter, r *http.Request) {
+	recorder := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 	tester := &NotificationTester{Settings: s.settings, Logger: s.logger}
-	tester.ServeHTTP(w, r)
+	tester.ServeHTTP(recorder, r)
+
+	outcome := "success"
+	switch {
+	case recorder.status >= 200 && recorder.status < 300:
+		outcome = "success"
+	case recorder.status == http.StatusUnauthorized || recorder.status == http.StatusForbidden:
+		outcome = "denied"
+	default:
+		outcome = "failure"
+	}
+	s.recordAudit(r, auditEvent{
+		Action:     "notification.test",
+		EntityType: "notification",
+		EntityID:   "gotify",
+		Summary:    fmt.Sprintf("%s sent a Gotify test notification (%d)", s.actorLabel(r), recorder.status),
+		Metadata: map[string]any{
+			"service":     "gotify",
+			"http_status": recorder.status,
+		},
+		HTTPStatus: recorder.status,
+		Outcome:    outcome,
+	})
 }
 
 type notificationTestSuccess struct {

@@ -87,6 +87,15 @@ func (s *server) handleSeerrUsersSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.recordAudit(r, auditEvent{
+		Action:     "seerr.users.sync",
+		EntityType: "seerr_users",
+		EntityID:   "all",
+		Summary:    fmt.Sprintf("%s synced %d Seerr user(s)", s.actorLabel(r), len(formatted)),
+		Metadata:   map[string]any{"count": len(formatted)},
+		HTTPStatus: http.StatusOK,
+		Outcome:    "success",
+	})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"message": fmt.Sprintf("Successfully synced %d users", len(formatted)),

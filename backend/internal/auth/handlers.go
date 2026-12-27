@@ -60,10 +60,12 @@ func (a *Authenticator) Login(w http.ResponseWriter, r *http.Request, secure boo
 		http.Redirect(w, r, "/", http.StatusFound)
 		return
 	}
+	a.emit(r, AuditEvent{Action: "auth.oidc.login.start", Outcome: "success"})
 
 	state, err := randomToken(32)
 	if err != nil {
 		slog.Error("OIDC login: could not generate state", "error", err)
+		a.emit(r, AuditEvent{Action: "auth.login.failure", Reason: "oidc_state", Outcome: "failure"})
 		redirectLoginError(w, r, "oidc")
 		return
 	}
@@ -89,6 +91,7 @@ func (a *Authenticator) Login(w http.ResponseWriter, r *http.Request, secure boo
 	}
 	if err := a.setTransaction(w, secure, transaction); err != nil {
 		slog.Error("OIDC login: could not seal transaction cookie", "error", err)
+		a.emit(r, AuditEvent{Action: "auth.login.failure", Reason: "oidc_cookie", Outcome: "failure"})
 		redirectLoginError(w, r, "oidc")
 		return
 	}
@@ -112,6 +115,7 @@ func (a *Authenticator) Callback(w http.ResponseWriter, r *http.Request, secure 
 
 	if providerError := r.URL.Query().Get("error"); providerError != "" {
 		slog.Warn("OIDC provider returned an error", "error", providerError)
+		a.emit(r, AuditEvent{Action: "auth.login.failure", Reason: "provider_error", Outcome: "failure"})
 		redirectLoginError(w, r, "oidc")
 		return
 	}
@@ -120,6 +124,7 @@ func (a *Authenticator) Callback(w http.ResponseWriter, r *http.Request, secure 
 	a.clearTransaction(w, secure)
 	if err != nil || r.URL.Query().Get("state") != transaction.State {
 		slog.Warn("OIDC callback rejected: missing, expired or mismatched transaction", "error", err)
+		a.emit(r, AuditEvent{Action: "auth.login.failure", Reason: "invalid_state", Outcome: "failure"})
 		redirectLoginError(w, r, "invalid_state")
 		return
 	}
@@ -131,6 +136,7 @@ func (a *Authenticator) Callback(w http.ResponseWriter, r *http.Request, secure 
 	)
 	if err != nil {
 		slog.Error("OIDC callback: code exchange failed", "error", err)
+		a.emit(r, AuditEvent{Action: "auth.login.failure", Reason: "token_exchange", Outcome: "failure"})
 		redirectLoginError(w, r, "oidc")
 		return
 	}
@@ -138,17 +144,20 @@ func (a *Authenticator) Callback(w http.ResponseWriter, r *http.Request, secure 
 	rawIDToken, ok := token.Extra("id_token").(string)
 	if !ok || rawIDToken == "" {
 		slog.Error("OIDC callback: token response had no id_token")
+		a.emit(r, AuditEvent{Action: "auth.login.failure", Reason: "missing_id_token", Outcome: "failure"})
 		redirectLoginError(w, r, "oidc")
 		return
 	}
 	idToken, err := a.verifier.Verify(r.Context(), rawIDToken)
 	if err != nil {
 		slog.Error("OIDC callback: id_token verification failed", "error", err)
+		a.emit(r, AuditEvent{Action: "auth.login.failure", Reason: "id_token_invalid", Outcome: "failure"})
 		redirectLoginError(w, r, "oidc")
 		return
 	}
 	if idToken.Nonce != transaction.Nonce {
 		slog.Warn("OIDC callback rejected: nonce mismatch")
+		a.emit(r, AuditEvent{Action: "auth.login.failure", Reason: "invalid_nonce", Outcome: "failure"})
 		redirectLoginError(w, r, "invalid_nonce")
 		return
 	}
@@ -160,6 +169,7 @@ func (a *Authenticator) Callback(w http.ResponseWriter, r *http.Request, secure 
 	}
 	if err := idToken.Claims(&claims); err != nil {
 		slog.Error("OIDC callback: could not decode id_token claims", "error", err)
+		a.emit(r, AuditEvent{Action: "auth.login.failure", Reason: "invalid_claims", Outcome: "failure"})
 		redirectLoginError(w, r, "oidc")
 		return
 	}
@@ -167,11 +177,13 @@ func (a *Authenticator) Callback(w http.ResponseWriter, r *http.Request, secure 
 	email := strings.ToLower(strings.TrimSpace(claims.Email))
 	if email == "" {
 		slog.Warn("OIDC login rejected: provider did not return an email address")
+		a.emit(r, AuditEvent{Action: "auth.login.failure", Reason: "no_email", Outcome: "failure"})
 		redirectLoginError(w, r, "no_email")
 		return
 	}
 	if !a.cfg.EmailAllowed(email) {
 		slog.Warn("OIDC login rejected for unlisted email", "email", email)
+		a.emit(r, AuditEvent{Action: "auth.login.failure", Email: email, Name: strings.TrimSpace(claims.Name), Reason: "not_allowed", Outcome: "denied"})
 		redirectLoginError(w, r, "not_allowed")
 		return
 	}
@@ -191,9 +203,11 @@ func (a *Authenticator) Callback(w http.ResponseWriter, r *http.Request, secure 
 	}
 	if err := a.setSession(w, secure, session); err != nil {
 		slog.Error("OIDC callback: could not seal session cookie", "error", err)
+		a.emit(r, AuditEvent{Action: "auth.login.failure", Email: email, Name: name, Reason: "session_cookie", Outcome: "failure"})
 		redirectLoginError(w, r, "oidc")
 		return
 	}
 
+	a.emit(r, AuditEvent{Action: "auth.oidc.callback.success", Email: email, Name: name, Outcome: "success"})
 	http.Redirect(w, r, SafeRedirect(transaction.Redirect), http.StatusFound)
 }

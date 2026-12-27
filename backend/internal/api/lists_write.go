@@ -74,6 +74,20 @@ func (s *server) handleAddList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.recordAudit(r, auditEvent{
+		Action:     "list.create",
+		EntityType: "list",
+		EntityID:   listType + ":" + listID,
+		Summary:    fmt.Sprintf("%s added %s list %s", s.actorLabel(r), listType, listID),
+		Metadata: map[string]any{
+			"list_type": listType,
+			"list_id":   listID,
+			"list_url":  listURL,
+			"user_id":   userID,
+		},
+		HTTPStatus: http.StatusOK,
+		Outcome:    "success",
+	})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success":           true,
 		"message":           fmt.Sprintf("Added %s list: %s", listType, listID),
@@ -126,6 +140,19 @@ func (s *server) handleUpdateListUser(w http.ResponseWriter, r *http.Request) {
 	if display != nil && *display != "" {
 		requester = *display
 	}
+	s.recordAudit(r, auditEvent{
+		Action:     "list.update_user",
+		EntityType: "list",
+		EntityID:   listType + ":" + listID,
+		Summary:    fmt.Sprintf("%s changed requester for %s list %s to %s", s.actorLabel(r), listType, listID, requester),
+		Metadata: map[string]any{
+			"list_type": listType,
+			"list_id":   listID,
+			"user_id":   userID,
+		},
+		HTTPStatus: http.StatusOK,
+		Outcome:    "success",
+	})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success":           true,
 		"list_type":         listType,
@@ -171,6 +198,18 @@ func (s *server) handleDeleteList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.recordAudit(r, auditEvent{
+		Action:     "list.delete",
+		EntityType: "list",
+		EntityID:   listType + ":" + listID,
+		Summary:    fmt.Sprintf("%s deleted %s list %s", s.actorLabel(r), listType, listID),
+		Metadata: map[string]any{
+			"list_type": listType,
+			"list_id":   listID,
+		},
+		HTTPStatus: http.StatusOK,
+		Outcome:    "success",
+	})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"message": fmt.Sprintf("Deleted %s list: %s", listType, listID),

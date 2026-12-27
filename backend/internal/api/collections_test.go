@@ -542,3 +542,11 @@ func TestCollectionsMissingCatalogue(t *testing.T) {
 		t.Errorf("detail status = %d", status)
 	}
 }
+
+func (*collectionsTestStore) RecordAudit(context.Context, store.AuditEntry) (int64, error) {
+	return 0, nil
+}
+
+func (*collectionsTestStore) ListAudit(context.Context, store.AuditQuery) (store.AuditPage, error) {
+	return store.AuditPage{}, nil
+}

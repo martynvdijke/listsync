@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"github.com/martynvdijke/listsync/backend/internal/store"
 	"io"
 	"log/slog"
 	"net/http"
@@ -462,4 +463,12 @@ func TestPushTestInvalidArgumentPrunesOnlyRegistrationToken(t *testing.T) {
 			}
 		})
 	}
+}
+
+func (*pushRouteStore) RecordAudit(context.Context, store.AuditEntry) (int64, error) {
+	return 0, nil
+}
+
+func (*pushRouteStore) ListAudit(context.Context, store.AuditQuery) (store.AuditPage, error) {
+	return store.AuditPage{}, nil
 }

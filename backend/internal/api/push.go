@@ -183,6 +183,18 @@ func (s *server) handlePushRegister(w http.ResponseWriter, r *http.Request) {
 		tokenCount = counts.UserTokens
 	}
 
+	s.recordAudit(r, auditEvent{
+		Action:     "push.register",
+		EntityType: "push_device",
+		EntityID:   identity.Email,
+		Summary:    fmt.Sprintf("%s registered a push device", s.actorLabel(r)),
+		Metadata: map[string]any{
+			"identity_known": identity.Email != "",
+			"token_count":    tokenCount,
+		},
+		HTTPStatus: http.StatusOK,
+		Outcome:    "success",
+	})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success":        true,
 		"token_count":    tokenCount,
@@ -210,6 +222,18 @@ func (s *server) handlePushUnregister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.recordAudit(r, auditEvent{
+		Action:     "push.unregister",
+		EntityType: "push_device",
+		EntityID:   email,
+		Summary:    fmt.Sprintf("%s unregistered %d push device(s)", s.actorLabel(r), removed),
+		Metadata: map[string]any{
+			"removed":        removed,
+			"identity_known": email != "",
+		},
+		HTTPStatus: http.StatusOK,
+		Outcome:    "success",
+	})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"removed": removed,

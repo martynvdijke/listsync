@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math/rand"
 	"net/http"
 	"net/url"
@@ -678,5 +679,25 @@ func (s *server) handleCollectionsPostersBatch(w http.ResponseWriter, r *http.Re
 		})
 	}
 
+	requestedNames := make([]string, 0, len(names))
+	for _, rawName := range names {
+		if name, ok := rawName.(string); ok {
+			requestedNames = append(requestedNames, name)
+		} else {
+			requestedNames = append(requestedNames, "(invalid)")
+		}
+	}
+	s.recordAudit(r, auditEvent{
+		Action:     "collections.posters.batch",
+		EntityType: "collection",
+		EntityID:   "",
+		Summary:    fmt.Sprintf("%s fetched posters for %d collection(s)", s.actorLabel(r), len(names)),
+		Metadata: map[string]any{
+			"franchises": requestedNames,
+			"count":      len(requestedNames),
+		},
+		HTTPStatus: http.StatusOK,
+		Outcome:    "success",
+	})
 	writeJSON(w, http.StatusOK, map[string]any{"posters": results})
 }

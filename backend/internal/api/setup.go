@@ -88,6 +88,15 @@ func (s *server) handleSetupMigrateFromEnv(w http.ResponseWriter, r *http.Reques
 			return
 		}
 	}
+	s.recordAudit(r, auditEvent{
+		Action:     "setup.migrate_from_env",
+		EntityType: "setup",
+		EntityID:   "1",
+		Summary:    fmt.Sprintf("%s migrated %d setting(s) from environment", s.actorLabel(r), migrated),
+		Metadata:   map[string]any{"settings_migrated": migrated},
+		HTTPStatus: http.StatusOK,
+		Outcome:    "success",
+	})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success":           true,
 		"settings_migrated": migrated,
@@ -418,6 +427,18 @@ func (s *server) handleSetupStep1(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	s.recordAudit(r, auditEvent{
+		Action:     "setup.step1",
+		EntityType: "setup",
+		EntityID:   "1",
+		Summary:    fmt.Sprintf("%s saved essential setup configuration", s.actorLabel(r)),
+		Metadata: map[string]any{
+			"keys":           []string{"overseerr_url", "overseerr_api_key", "overseerr_user_id", "overseerr_4k"},
+			"sensitive_keys": []string{"overseerr_api_key"},
+		},
+		HTTPStatus: http.StatusOK,
+		Outcome:    "success",
+	})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"valid":   true,
 		"message": "Essential configuration saved successfully",
@@ -503,6 +524,26 @@ func (s *server) handleSetupStep2(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	auditSavedKeys := []string{"trakt_client_id", "sync_interval", "auto_sync", "timezone"}
+	auditSensitiveKeys := []string{"trakt_client_id"}
+	if gotifyURL != "" {
+		auditSavedKeys = append(auditSavedKeys, "gotify_url", "gotify_token", "gotify_enabled")
+		auditSensitiveKeys = append(auditSensitiveKeys, "gotify_token")
+	}
+	s.recordAudit(r, auditEvent{
+		Action:     "setup.step2",
+		EntityType: "setup",
+		EntityID:   "1",
+		Summary:    fmt.Sprintf("%s saved setup configuration (sync interval %d hours)", s.actorLabel(r), syncInterval),
+		Metadata: map[string]any{
+			"keys":           auditSavedKeys,
+			"sensitive_keys": auditSensitiveKeys,
+			"sync_interval":  syncInterval,
+			"timezone":       timezone,
+		},
+		HTTPStatus: http.StatusOK,
+		Outcome:    "success",
+	})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"valid":   true,
 		"message": "Configuration saved successfully",
@@ -575,6 +616,26 @@ func (s *server) handleSetupStep3(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	auditKeys := append([]string(nil), listFields...)
+	auditSensitiveKeys := []string{}
+	if strings.TrimSpace(dataString(data, "tmdb_key", "")) != "" {
+		auditKeys = append(auditKeys, "tmdb_key")
+		auditSensitiveKeys = append(auditSensitiveKeys, "tmdb_key")
+	}
+	auditKeys = append(auditKeys, "trakt_special_items_limit")
+	s.recordAudit(r, auditEvent{
+		Action:     "setup.step3",
+		EntityType: "setup",
+		EntityID:   "1",
+		Summary:    fmt.Sprintf("%s saved content sources: %s", s.actorLabel(r), strings.Join(validatedSources, ", ")),
+		Metadata: map[string]any{
+			"keys":              auditKeys,
+			"sensitive_keys":    auditSensitiveKeys,
+			"validated_sources": validatedSources,
+		},
+		HTTPStatus: http.StatusOK,
+		Outcome:    "success",
+	})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"valid":             true,
 		"message":           "Content sources saved successfully",
@@ -593,6 +654,14 @@ func (s *server) handleSetupComplete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.importConfiguredLists(r.Context())
+	s.recordAudit(r, auditEvent{
+		Action:     "setup.complete",
+		EntityType: "setup",
+		EntityID:   "1",
+		Summary:    fmt.Sprintf("%s completed the setup wizard", s.actorLabel(r)),
+		HTTPStatus: http.StatusOK,
+		Outcome:    "success",
+	})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"message": "Setup completed successfully. ListSync is ready to sync!",

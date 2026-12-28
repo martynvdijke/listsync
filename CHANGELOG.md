@@ -1,3 +1,10 @@
+# [2.6.0](https://github.com/martynvdijke/listsync/compare/v2.5.3...v2.6.0) (2026-12-28)
+
+
+### Features
+
+* add account and operation audit logging ([#75](https://github.com/martynvdijke/listsync/issues/75)) ([5482295](https://github.com/martynvdijke/listsync/commit/548229510f6bca49365e2a8d3f16f3de152e7227))
+
 ## [2.5.3](https://github.com/martynvdijke/listsync/compare/v2.5.2...v2.5.3) (2026-12-27)
 
 ## [2.5.2](https://github.com/martynvdijke/listsync/compare/v2.5.1...v2.5.2) (2026-12-26)

@@ -86,6 +86,10 @@ type Store interface {
 	// UpdateItemPosterURL persists a live-enriched poster so later enriched
 	// requests do not repeat the TMDB lookup.
 	UpdateItemPosterURL(ctx context.Context, itemID int64, posterURL string) error
+
+	// Append-only account/operation audit trail.
+	RecordAudit(ctx context.Context, entry store.AuditEntry) (int64, error)
+	ListAudit(ctx context.Context, q store.AuditQuery) (store.AuditPage, error)
 }
 
 // Options configures the HTTP API.
@@ -155,6 +159,7 @@ func New(st Store, opts Options) (http.Handler, error) {
 	if opts.TMDB != nil {
 		server.tmdb = opts.TMDB
 	}
+	oidcAuthenticator.SetAuditHook(server.handleAuthAuditEvent)
 	if server.settings == nil {
 		server.settings = defaultSettingsReader(st)
 	}
@@ -260,6 +265,7 @@ func New(st Store, opts Options) (http.Handler, error) {
 	// Public runtime config, session state and the generated FCM service worker.
 	mux.HandleFunc("GET /api/config/public", server.handlePublicConfig)
 	mux.HandleFunc("GET /api/auth/session", server.handleAuthSession)
+	mux.HandleFunc("GET /api/audit", server.handleAuditList)
 	// OIDC login/callback and logout are public by design (the /auth/ prefix is
 	// exempt from the gate). Logout expires the sealed OIDC session cookie.
 	mux.HandleFunc("GET /auth/oidc/login", server.handleOIDCLogin)
@@ -343,29 +349,40 @@ func (s *server) wrap(next http.Handler) http.Handler {
 			return
 		}
 
+		pattern := ""
+		if isMux {
+			_, pattern = mux.Handler(r)
+		}
 		// A path under /api that no real route claims is a 404, not an auth
 		// failure. Asking the mux first keeps a known route's auth behaviour
 		// intact while an unauthenticated typo does not look like a 401.
-		if isMux && isAPIPath(r.URL.Path) {
-			if _, pattern := mux.Handler(r); pattern == "" || pattern == "/" {
-				writeError(w, http.StatusNotFound, "not found")
-				return
-			}
+		if isMux && isAPIPath(r.URL.Path) && (pattern == "" || pattern == "/") {
+			writeError(w, http.StatusNotFound, "not found")
+			return
 		}
 
 		identity := s.resolveIdentity(r)
 		// Strip browser-settable identity headers before any handler sees them;
 		// the trusted identity lives in the context.
 		stripIdentityHeaders(r)
-		r = r.WithContext(context.WithValue(r.Context(), authContextKey{}, identity))
+		state := &auditState{}
+		ctx := context.WithValue(r.Context(), authContextKey{}, identity)
+		ctx = context.WithValue(ctx, auditContextKey{}, state)
+		r = r.WithContext(ctx)
 
-		if !s.authGate(w, r, identity) {
+		recorder := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		if !s.authGate(recorder, r, identity) {
+			if isMutatingRequest(r) && !state.audited {
+				s.recordFallbackAudit(r, pattern, recorder.status)
+			}
 			return
 		}
 
-		recorder := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		start := time.Now()
 		next.ServeHTTP(recorder, r)
+		if isMutatingRequest(r) && !state.audited {
+			s.recordFallbackAudit(r, pattern, recorder.status)
+		}
 		s.logger.Debug("request",
 			"method", r.Method,
 			"path", r.URL.Path,
@@ -373,6 +390,25 @@ func (s *server) wrap(next http.Handler) http.Handler {
 			"duration_ms", time.Since(start).Milliseconds(),
 		)
 	})
+}
+
+// recordFallbackAudit writes the generic safety-net row for a mutating request
+// whose handler did not record a rich audit event. It never records bodies or
+// query strings (OIDC callbacks carry codes/state there).
+func (s *server) recordFallbackAudit(r *http.Request, pattern string, status int) {
+	event := auditEvent{
+		Action:     fallbackAuditAction(r.Method, pattern),
+		HTTPStatus: status,
+		Summary:    r.Method + " " + r.URL.Path + " -> " + strconv.Itoa(status),
+		Metadata: map[string]any{
+			"method":      r.Method,
+			"route":       pattern,
+			"path":        r.URL.Path,
+			"http_status": status,
+			"fallback":    true,
+		},
+	}
+	s.recordAudit(r, event)
 }
 
 // isAPIPath reports whether a request belongs to the /api surface.

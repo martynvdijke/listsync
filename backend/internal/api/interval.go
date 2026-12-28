@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"strconv"
@@ -94,6 +95,19 @@ func (s *server) handleUpdateSyncInterval(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	s.recordAudit(r, auditEvent{
+		Action:     "sync.interval.update",
+		EntityType: "settings",
+		EntityID:   "sync_interval",
+		Summary:    fmt.Sprintf("%s set sync interval to %s hours", s.actorLabel(r), formatSyncHours(hours)),
+		Metadata: map[string]any{
+			"interval_hours": hours,
+			"source":         "database",
+		},
+		HTTPStatus: http.StatusOK,
+		Outcome:    "success",
+	})
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success":        true,
 		"message":        "Sync interval updated to " + formatSyncHours(hours) + " hours",
@@ -106,6 +120,15 @@ func (s *server) handleUpdateSyncInterval(w http.ResponseWriter, r *http.Request
 func (s *server) handleSyncIntervalFromEnv(w http.ResponseWriter, r *http.Request) {
 	hours, ok := syncIntervalEnv()
 	if !ok || hours <= 0 {
+		s.recordAudit(r, auditEvent{
+			Action:     "sync.interval.sync_from_env",
+			EntityType: "settings",
+			EntityID:   "sync_interval",
+			Summary:    fmt.Sprintf("%s attempted to sync interval from environment but none was configured", s.actorLabel(r)),
+			Metadata:   map[string]any{"success": false, "reason": "no_env_interval"},
+			HTTPStatus: http.StatusOK,
+			Outcome:    "failure",
+		})
 		writeJSON(w, http.StatusOK, map[string]any{
 			"success":        false,
 			"message":        "No sync interval found in environment",
@@ -119,6 +142,19 @@ func (s *server) handleSyncIntervalFromEnv(w http.ResponseWriter, r *http.Reques
 		s.internalError(w, r, "populate sync interval from environment", err)
 		return
 	}
+
+	s.recordAudit(r, auditEvent{
+		Action:     "sync.interval.sync_from_env",
+		EntityType: "settings",
+		EntityID:   "sync_interval",
+		Summary:    fmt.Sprintf("%s set sync interval from environment to %s hours", s.actorLabel(r), formatSyncHours(hours)),
+		Metadata: map[string]any{
+			"interval_hours": hours,
+			"source":         "environment",
+		},
+		HTTPStatus: http.StatusOK,
+		Outcome:    "success",
+	})
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success":        true,

@@ -21,6 +21,7 @@ var expectedTables = []string{
 	"app_settings",
 	"setup_status",
 	"fcm_tokens",
+	"audit_log",
 }
 
 var expectedIndexes = []string{
@@ -36,6 +37,11 @@ var expectedIndexes = []string{
 	"idx_cached_images_accessed",
 	"idx_cached_images_source",
 	"idx_fcm_tokens_user",
+	"idx_audit_log_created_at",
+	"idx_audit_log_actor",
+	"idx_audit_log_action",
+	"idx_audit_log_entity",
+	"idx_audit_log_ip",
 }
 
 // fullListsDDL is the lists table as Python leaves it after its ALTER

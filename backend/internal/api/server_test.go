@@ -123,6 +123,11 @@ type fakeStore struct {
 	saveCachedErr    error
 	touchedURL       string
 	touchCachedErr   error
+
+	// Audit trail.
+	auditEntries []store.AuditEntry
+	auditErr     error
+	auditQueries []store.AuditQuery
 }
 
 func (f *fakeStore) Ping(context.Context) error { return f.pingErr }
@@ -739,6 +744,44 @@ var fakePosterUpdates = map[*fakeStore][]fakePosterUpdate{}
 func (f *fakeStore) UpdateItemPosterURL(_ context.Context, itemID int64, posterURL string) error {
 	fakePosterUpdates[f] = append(fakePosterUpdates[f], fakePosterUpdate{itemID: itemID, url: posterURL})
 	return nil
+}
+
+func (f *fakeStore) RecordAudit(_ context.Context, entry store.AuditEntry) (int64, error) {
+	if f.auditErr != nil {
+		return 0, f.auditErr
+	}
+	if entry.CreatedAt == "" {
+		entry.CreatedAt = "2026-01-01T00:00:00Z"
+	}
+	entry.ID = int64(len(f.auditEntries) + 1)
+	f.auditEntries = append(f.auditEntries, entry)
+	return entry.ID, nil
+}
+
+func (f *fakeStore) ListAudit(_ context.Context, q store.AuditQuery) (store.AuditPage, error) {
+	f.auditQueries = append(f.auditQueries, q)
+	if f.auditErr != nil {
+		return store.AuditPage{}, f.auditErr
+	}
+	limit := q.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	// Newest first: reverse the append order.
+	entries := make([]store.AuditEntry, 0, len(f.auditEntries))
+	for i := len(f.auditEntries) - 1; i >= 0; i-- {
+		entries = append(entries, f.auditEntries[i])
+	}
+	total := len(entries)
+	start := q.Offset
+	if start > total {
+		start = total
+	}
+	end := start + limit
+	if end > total {
+		end = total
+	}
+	return store.AuditPage{Entries: entries[start:end], Total: total, Limit: limit, Offset: q.Offset}, nil
 }
 
 // --- /api route-miss 404 before auth (appended) ---

@@ -286,3 +286,11 @@ func TestSettingsWriteImportFailureDoesNotFailSave(t *testing.T) {
 		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
 	}
 }
+
+func (*writeTestStore) RecordAudit(context.Context, store.AuditEntry) (int64, error) {
+	return 0, nil
+}
+
+func (*writeTestStore) ListAudit(context.Context, store.AuditQuery) (store.AuditPage, error) {
+	return store.AuditPage{}, nil
+}

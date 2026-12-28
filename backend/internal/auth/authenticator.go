@@ -23,6 +23,30 @@ type Authenticator struct {
 	oauth    *oauth2.Config
 	verifier *oidc.IDTokenVerifier
 	key      [32]byte
+	audit    func(*http.Request, AuditEvent)
+}
+
+// AuditEvent is a safe account/auth event emitted for the audit trail. It
+// never carries tokens, cookies, authorization codes or client secrets.
+type AuditEvent struct {
+	Action  string
+	Email   string
+	Name    string
+	Reason  string
+	Outcome string
+}
+
+// SetAuditHook installs the sink for auth audit events. It may be nil.
+func (a *Authenticator) SetAuditHook(hook func(*http.Request, AuditEvent)) {
+	if a != nil {
+		a.audit = hook
+	}
+}
+
+func (a *Authenticator) emit(r *http.Request, event AuditEvent) {
+	if a != nil && a.audit != nil {
+		a.audit(r, event)
+	}
 }
 
 // NewAuthenticator validates cfg and, when enabled, performs provider discovery

@@ -120,11 +120,28 @@ func (s *server) sendFCMPush(ctx context.Context, email string, tokens []string)
 
 // handlePushTest serves POST /api/notifications/push/test.
 func (s *server) handlePushTest(w http.ResponseWriter, r *http.Request) {
+	recordTest := func(outcome string, status int, result string, sent, failed, targets int) {
+		s.recordAudit(r, auditEvent{
+			Action:     "push.test",
+			EntityType: "push_device",
+			EntityID:   pushCaller(r).Email,
+			Summary:    fmt.Sprintf("%s sent a push test notification (%s)", s.actorLabel(r), result),
+			Metadata: map[string]any{
+				"result":  result,
+				"sent":    sent,
+				"failed":  failed,
+				"targets": targets,
+			},
+			HTTPStatus: status,
+			Outcome:    outcome,
+		})
+	}
 	if !pushConfigured() {
 		detail := "Push notifications are not configured"
 		if configErr := pushConfigurationError(); configErr != nil && *configErr != "" {
 			detail = *configErr
 		}
+		recordTest("failure", http.StatusBadRequest, "not_configured", 0, 0, 0)
 		writeError(w, http.StatusBadRequest, detail)
 		return
 	}
@@ -141,6 +158,7 @@ func (s *server) handlePushTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(tokens) == 0 {
+		recordTest("failure", http.StatusBadRequest, "no_targets", 0, 0, 0)
 		writeError(w, http.StatusBadRequest, "No browser is registered for push notifications yet")
 		return
 	}
@@ -148,14 +166,17 @@ func (s *server) handlePushTest(w http.ResponseWriter, r *http.Request) {
 	result, err := s.sendFCMPush(r.Context(), email, tokens)
 	if err != nil {
 		s.logger.Error("send FCM test notification", "path", r.URL.Path, "error", err)
+		recordTest("failure", http.StatusBadGateway, "firebase_error", result.Sent, result.Failed, len(tokens))
 		writeError(w, http.StatusBadGateway, "Firebase rejected the test notification")
 		return
 	}
 	if result.Failed > 0 && result.Sent == 0 {
+		recordTest("failure", http.StatusBadGateway, "firebase_rejected", result.Sent, result.Failed, len(tokens))
 		writeError(w, http.StatusBadGateway, "Firebase rejected the test notification")
 		return
 	}
 
+	recordTest("success", http.StatusOK, "sent", result.Sent, result.Failed, len(tokens))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"sent":    result.Sent,

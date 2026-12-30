@@ -23,12 +23,13 @@ type fakeCDP struct {
 	// "error" drops the connection during the first evaluate.
 	mode string
 
-	mu            stdsync.Mutex
-	active        int
-	maxActive     int
-	connections   int
-	closeTargets  int
-	lastUserAgent string
+	mu             stdsync.Mutex
+	active         int
+	maxActive      int
+	connections    int
+	closeTargets   int
+	lastUserAgent  string
+	readinessCalls int
 }
 
 func (f *fakeCDP) snapshot() (active, maxActive, connections, closeTargets int) {
@@ -104,12 +105,31 @@ func (f *fakeCDP) handler(w http.ResponseWriter, r *http.Request) {
 			value := f.html
 			if expression != "document.documentElement ? document.documentElement.outerHTML : ''" {
 				readiness := browserReadiness{Ready: "complete", Title: "fixture", NextData: true}
-				if f.mode == "content" {
+				if f.mode == "content" || f.mode == "streaming" {
 					readiness.Items = 3
 					readiness.TT = 3
 				}
+				if f.mode == "streaming" {
+					f.mu.Lock()
+					f.readinessCalls++
+					polls := f.readinessCalls
+					f.mu.Unlock()
+					if polls <= 2 {
+						// A streaming page can already carry list markup and
+						// some title ids before its embedded JSON is complete.
+						readiness.Ready = "loading"
+					}
+				}
 				encoded, _ := json.Marshal(readiness)
 				value = string(encoded)
+			} else if f.mode == "streaming" {
+				f.mu.Lock()
+				polls := f.readinessCalls
+				f.mu.Unlock()
+				if polls <= 2 {
+					// Truncated mid-stream __NEXT_DATA__: no titles parse.
+					value = `<html><head><script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"list":{"items":{"edges":[`
+				}
 			}
 			reply(map[string]any{"result": map[string]any{"type": "string", "value": value}})
 		default:
@@ -189,6 +209,29 @@ func TestIMDbBrowserFallbackReturnsItems(t *testing.T) {
 	}
 	if fake.lastUserAgent != imdbUserAgent {
 		t.Fatalf("browser user agent = %q, want %q", fake.lastUserAgent, imdbUserAgent)
+	}
+}
+
+func TestIMDbBrowserWaitsForStreamingPageToFinish(t *testing.T) {
+	resetCooldown(t)
+	direct := blockedDirectServer(t)
+	fake, browser := newFakeCDP(t, "streaming", contentPage)
+
+	items, err := NewIMDb(Options{
+		HTTPClient: direct.Client(),
+		BrowserWS:  wsURL(t, browser.URL),
+	}).Fetch(context.Background(), direct.URL+"/list/ls123")
+	if err != nil {
+		t.Fatalf("Fetch: %v", err)
+	}
+	if len(items) != 2 {
+		t.Fatalf("items = %d, want 2", len(items))
+	}
+	fake.mu.Lock()
+	polls := fake.readinessCalls
+	fake.mu.Unlock()
+	if polls < 3 {
+		t.Fatalf("readiness polls = %d, want at least 3", polls)
 	}
 }
 

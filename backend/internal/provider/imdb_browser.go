@@ -202,7 +202,12 @@ func (b *imdbBrowser) fetch(ctx context.Context, pageURL string, directErr error
 		if err != nil {
 			return nil, browserBlocked(pageURL, directErr, err)
 		}
-		if readiness.Items > 0 && readiness.TT > 0 {
+		// List markup and title ids can appear while the streamed HTML (and
+		// its embedded __NEXT_DATA__ JSON) is still incomplete. Only capture
+		// the page once parsing has finished, otherwise the JSON is truncated
+		// and the parser recovers no titles.
+		parsed := readiness.Ready == "interactive" || readiness.Ready == "complete"
+		if parsed && readiness.Items > 0 && readiness.TT > 0 {
 			break
 		}
 		if time.Now().After(deadline) {

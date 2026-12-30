@@ -1,3 +1,10 @@
+# [2.8.0](https://github.com/martynvdijke/listsync/compare/v2.7.0...v2.8.0) (2026-12-30)
+
+
+### Features
+
+* **tmdb:** accept v4 read access tokens ([93581a1](https://github.com/martynvdijke/listsync/commit/93581a1d6714a7b5a7b822472ddb7ff6a6fba147))
+
 # [2.7.0](https://github.com/martynvdijke/listsync/compare/v2.6.1...v2.7.0) (2026-12-30)
 
 

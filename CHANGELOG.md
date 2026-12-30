@@ -1,3 +1,10 @@
+# [2.7.0](https://github.com/martynvdijke/listsync/compare/v2.6.1...v2.7.0) (2026-12-30)
+
+
+### Features
+
+* **settings:** add IMDb browser setting and refresh UI ([d8e41e8](https://github.com/martynvdijke/listsync/commit/d8e41e8eefcb47c4a807458d0a091f8172f8d38f))
+
 ## [2.6.1](https://github.com/martynvdijke/listsync/compare/v2.6.0...v2.6.1) (2026-12-30)
 
 

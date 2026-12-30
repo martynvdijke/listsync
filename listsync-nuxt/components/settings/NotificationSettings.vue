@@ -1,123 +1,69 @@
 <template>
-  <Card class="glass-card border border-purple-500/30 hover:border-purple-400/50 transition-all duration-300">
-    <div class="space-y-6">
-      <!-- Main Header -->
-      <div class="flex items-center gap-2.5">
-        <div class="p-2 rounded-lg bg-gradient-to-br from-purple-600/20 to-purple-500/10 border border-purple-500/30">
-          <BellIcon class="w-4 h-4 text-purple-400" />
-        </div>
-        <div>
-          <h3 class="text-base font-bold titillium-web-semibold">
-            Notification Settings
-          </h3>
-          <p class="text-[10px] text-muted-foreground font-medium">
-            Configure notification preferences
-          </p>
-        </div>
+  <SettingsSection
+    title="Gotify Notifications"
+    description="Send a sync summary to your Gotify server"
+    :icon="BellIcon"
+  >
+    <template #actions>
+      <Button
+        variant="secondary"
+        size="sm"
+        :loading="testing"
+        :disabled="testing"
+        @click="$emit('test-gotify')"
+      >
+        <SendIcon v-if="!testing" class="w-4 h-4 mr-2" />
+        Send Test
+      </Button>
+    </template>
+
+    <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+      <div class="md:col-span-2">
+        <Input
+          :model-value="modelValue.gotifyUrl"
+          label="Gotify Server URL"
+          type="url"
+          placeholder="https://gotify.example.com"
+          :icon="ServerIcon"
+          :error="errors?.gotify_url"
+          helper-text="Base URL of your self-hosted Gotify server"
+          @update:model-value="updateField('gotifyUrl', $event)"
+        />
       </div>
 
-      <!-- Gotify Section -->
-      <div class="p-4 rounded-lg bg-gradient-to-br from-purple-600/20 to-purple-500/10 border border-purple-500/25 space-y-4">
-        <div class="flex items-center justify-between">
-          <div class="flex items-center gap-2">
-            <ServerIcon class="w-4 h-4 text-purple-400" />
-            <span class="text-xs font-bold text-purple-300 uppercase tracking-wide">Gotify</span>
-          </div>
-          <Button
-            variant="secondary"
-            size="sm"
-            :loading="isTestingGotify"
-            @click="onTestGotify"
-          >
-            <SendIcon class="w-4 h-4 mr-2" />
-            Send Test
-          </Button>
-        </div>
+      <div class="md:col-span-2">
+        <Input
+          :model-value="modelValue.gotifyToken"
+          label="Gotify App Token"
+          type="password"
+          placeholder="••••••••••••••••"
+          :icon="KeyRoundIcon"
+          :error="errors?.gotify_token"
+          helper-text="Create an application token in your Gotify dashboard under Apps. Leave a masked value unchanged to keep the current token."
+          @update:model-value="updateField('gotifyToken', $event)"
+        />
+      </div>
 
-        <div>
-          <label class="block text-xs font-semibold mb-2 text-foreground">
-            Gotify Server URL
-          </label>
-          <Input
-            v-model="localValue.gotifyUrl"
-            type="url"
-            placeholder="https://gotify.example.com"
-            :icon="ServerIcon"
-            @update:model-value="emitUpdate"
-          />
-          <p class="text-xs text-muted-foreground mt-1.5">
-            Base URL of your self-hosted Gotify server
-          </p>
-        </div>
-
-        <div>
-          <label class="block text-xs font-semibold mb-2 text-foreground">
-            Gotify App Token
-          </label>
-          <Input
-            v-model="localValue.gotifyToken"
-            type="password"
-            placeholder="••••••••••••••••"
-            :icon="KeyRoundIcon"
-            @update:model-value="emitUpdate"
-          />
-          <p class="text-xs text-muted-foreground mt-1.5">
-            Gotify application token — create one in your Gotify dashboard under Apps
-          </p>
-        </div>
-
-        <div>
-          <label class="block text-xs font-semibold mb-2 text-foreground">
-            Gotify Notifications
-          </label>
-          <div class="flex items-center gap-3">
-            <span
-              :class="[
-                'text-sm font-semibold tabular-nums',
-                localValue.gotifyEnabled ? 'text-green-400' : 'text-gray-400'
-              ]"
-            >
-              {{ localValue.gotifyEnabled ? 'ON' : 'OFF' }}
-            </span>
-            <button
-              type="button"
-              role="switch"
-              :aria-checked="localValue.gotifyEnabled"
-              :class="[
-                'relative inline-flex h-7 w-14 items-center rounded-full transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-primary focus:ring-offset-2 focus:ring-offset-black',
-                localValue.gotifyEnabled ? 'bg-green-500' : 'bg-gray-600'
-              ]"
-              @click="toggleGotify"
-            >
-              <span
-                :class="[
-                  'inline-flex items-center justify-center h-6 w-6 transform rounded-full bg-white shadow-lg transition-all duration-200',
-                  localValue.gotifyEnabled ? 'translate-x-7' : 'translate-x-0.5'
-                ]"
-              >
-                <CheckIcon v-if="localValue.gotifyEnabled" :size="14" class="text-green-500" />
-                <XIcon v-else :size="14" class="text-gray-600" />
-              </span>
-            </button>
-            <span class="text-sm text-muted-foreground">
-              {{ localValue.gotifyEnabled ? 'Enabled' : 'Disabled' }}
-            </span>
-          </div>
-          <p class="text-xs text-muted-foreground mt-1.5">
-            Send sync completion summary to Gotify
-          </p>
-        </div>
+      <div class="md:col-span-2">
+        <p class="mb-2 text-sm font-medium text-foreground">Gotify Notifications</p>
+        <ToggleSwitch
+          :model-value="modelValue.gotifyEnabled"
+          aria-label="Enable Gotify notifications"
+          :label="modelValue.gotifyEnabled ? 'Enabled' : 'Disabled'"
+          @update:model-value="updateField('gotifyEnabled', $event)"
+        />
+        <p class="mt-1.5 text-xs sm:text-sm text-muted-foreground">
+          Send a summary after each sync completes
+        </p>
       </div>
     </div>
-  </Card>
+  </SettingsSection>
 </template>
 
 <script setup lang="ts">
 import {
   Bell as BellIcon,
   Send as SendIcon,
-  Check as CheckIcon,
-  X as XIcon,
   KeyRound as KeyRoundIcon,
   Server as ServerIcon,
 } from 'lucide-vue-next'
@@ -130,42 +76,20 @@ interface NotificationSettings {
 
 interface Props {
   modelValue: NotificationSettings
+  testing?: boolean
+  errors?: Record<string, string>
 }
 
-const props = defineProps<Props>()
+const props = withDefaults(defineProps<Props>(), {
+  testing: false,
+})
 
 const emit = defineEmits<{
   'update:modelValue': [value: NotificationSettings]
   'test-gotify': []
 }>()
 
-const localValue = ref({ ...props.modelValue })
-const isTestingGotify = ref(false)
-
-// Watch for external changes
-watch(
-  () => props.modelValue,
-  (newValue) => {
-    localValue.value = { ...newValue }
-  },
-  { deep: true }
-)
-
-// Emit updates
-const emitUpdate = () => {
-  emit('update:modelValue', { ...localValue.value })
+const updateField = (key: keyof NotificationSettings, value: string | number | boolean) => {
+  emit('update:modelValue', { ...props.modelValue, [key]: value } as NotificationSettings)
 }
-
-// Toggle functions
-const toggleGotify = () => {
-  localValue.value.gotifyEnabled = !localValue.value.gotifyEnabled
-  emitUpdate()
-}
-
-const onTestGotify = () => {
-  emit('test-gotify')
-}
-
-// Expose testing state setters for parent if needed via events — parent handles toast
-defineExpose({ isTestingGotify })
 </script>

@@ -1,87 +1,74 @@
 <template>
-  <div class="space-y-8">
-    <!-- Page Header -->
-    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
-      <div>
-        <h1 class="text-4xl font-bold text-foreground titillium-web-bold bg-gradient-to-r from-purple-400 to-purple-600 bg-clip-text text-transparent">
-          History
-        </h1>
-        <p class="text-muted-foreground mt-2 text-base">
-          View activity history and processed items
-        </p>
-      </div>
-
-      <div class="flex items-center gap-3">
+  <div class="space-y-6">
+    <PageHeader
+      title="Activity"
+      description="Recent activity, processed items, requests, successes, and failures."
+    >
+      <template #actions>
         <Button
           variant="secondary"
           :icon="RefreshIcon"
           :loading="isRefreshing"
-          size="lg"
           @click="handleRefresh"
         >
           Refresh
         </Button>
-      </div>
-    </div>
+      </template>
+    </PageHeader>
 
-    <!-- Tabs -->
     <HistoryTabs
       :active-tab="activeTab"
       :counts="tabCounts"
-      @update:active-tab="changeTab"
+      @update:active-tab="activeTab = $event as ActivityTab"
     />
 
-    <!-- Tab Content -->
     <div class="min-h-[400px]">
-      <!-- Recent Activity Tab -->
-      <ActivityList
-        v-if="activeTab === 'recent'"
-        :key="refreshKey"
-      />
-
-      <!-- Processed Items Tab -->
-      <ProcessedItems
-        v-else-if="activeTab === 'processed'"
-        :key="refreshKey"
-      />
-
-      <!-- Requested Items Tab -->
-      <RequestedItems
-        v-else-if="activeTab === 'requested'"
-        :key="refreshKey"
-      />
-
-      <!-- Successful Items Tab -->
-      <SuccessItems
-        v-else-if="activeTab === 'success'"
-        :key="refreshKey"
-      />
-
-      <!-- Failed Items Tab -->
-      <FailedItems
-        v-else-if="activeTab === 'failed'"
-        :key="refreshKey"
-      />
+      <ActivityList v-if="activeTab === 'recent'" :key="refreshKey" />
+      <ProcessedItems v-else-if="activeTab === 'processed'" :key="refreshKey" />
+      <RequestedItems v-else-if="activeTab === 'requested'" :key="refreshKey" />
+      <SuccessItems v-else-if="activeTab === 'success'" :key="refreshKey" />
+      <FailedItems v-else-if="activeTab === 'failed'" :key="refreshKey" />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import {
-  RefreshCw as RefreshIcon,
-} from 'lucide-vue-next'
+import { RefreshCw as RefreshIcon } from 'lucide-vue-next'
 
-// Set page title
+type ActivityTab = 'recent' | 'processed' | 'requested' | 'success' | 'failed'
+
 useHead({
-  title: 'History - ListSync',
+  title: 'Activity',
 })
 
-// State
-const activeTab = ref<'recent' | 'processed' | 'requested' | 'success' | 'failed'>('recent')
+const route = useRoute()
+const router = useRouter()
+
+const validTabs: ActivityTab[] = ['recent', 'processed', 'requested', 'success', 'failed']
+
+const resolveTab = (value: unknown): ActivityTab => {
+  const candidate = Array.isArray(value) ? value[0] : value
+  return typeof candidate === 'string' && validTabs.includes(candidate as ActivityTab)
+    ? candidate as ActivityTab
+    : 'recent'
+}
+
+const activeTab = ref<ActivityTab>(resolveTab(route.query.tab))
 const isRefreshing = ref(false)
 const refreshKey = ref(0)
 
-// Tab counts (to be fetched from API)
+watch(activeTab, (tab) => {
+  if (route.query.tab === tab) return
+  router.replace({ query: { ...route.query, tab } })
+})
+
+watch(() => route.query.tab, (tab) => {
+  const resolved = resolveTab(tab)
+  if (resolved !== activeTab.value) {
+    activeTab.value = resolved
+  }
+})
+
 const tabCounts = ref({
   recent: 0,
   processed: 0,
@@ -90,29 +77,13 @@ const tabCounts = ref({
   failed: 0,
 })
 
-// Change tab
-const changeTab = (newTab: typeof activeTab.value) => {
-  activeTab.value = newTab
-}
-
-// Refresh current tab
-const handleRefresh = () => {
-  isRefreshing.value = true
-  refreshKey.value++
-  
-  // Reset after a delay
-  setTimeout(() => {
-    isRefreshing.value = false
-  }, 500)
-}
-
-// Fetch tab counts
 const fetchTabCounts = async () => {
   try {
-    // Get stats from sync stats API
-    const stats: any = await $fetch('/api/stats/sync').catch(() => null)
-    const recentActivity: any = await $fetch('/api/activity/recent?limit=1').catch(() => null)
-    
+    const [stats, recentActivity]: any[] = await Promise.all([
+      $fetch('/api/stats/sync').catch(() => null),
+      $fetch('/api/activity/recent?limit=1').catch(() => null),
+    ])
+
     if (stats) {
       tabCounts.value = {
         recent: recentActivity?.total_items || 0,
@@ -127,9 +98,19 @@ const fetchTabCounts = async () => {
   }
 }
 
-// Fetch counts on mount
+const handleRefresh = async () => {
+  isRefreshing.value = true
+  refreshKey.value++
+  await fetchTabCounts()
+  setTimeout(() => {
+    isRefreshing.value = false
+  }, 400)
+}
+
 onMounted(() => {
+  if (route.query.tab && route.query.tab !== activeTab.value) {
+    router.replace({ query: { ...route.query, tab: activeTab.value } })
+  }
   fetchTabCounts()
 })
 </script>
-

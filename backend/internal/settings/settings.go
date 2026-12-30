@@ -59,6 +59,7 @@ type Values struct {
 
 	// Content sources.
 	ImdbLists              string `json:"imdb_lists"`
+	ImdbBrowserWS          string `json:"imdb_browser_ws"`
 	TraktLists             string `json:"trakt_lists"`
 	TraktSpecialLists      string `json:"trakt_special_lists"`
 	TraktSpecialItemsLimit any    `json:"trakt_special_items_limit"`
@@ -90,6 +91,7 @@ func DefaultValues() Values {
 		BackendDomain:          "http://localhost:4222",
 		NuxtPublicAPIURL:       "http://localhost:4222",
 		ImdbLists:              "",
+		ImdbBrowserWS:          "",
 		TraktLists:             "",
 		TraktSpecialLists:      "",
 		TraktSpecialItemsLimit: 20,
@@ -183,6 +185,7 @@ func (r *Reader) resolveAll(ctx context.Context) Values {
 		BackendDomain:          r.text(r.resolve(cache, "backend_domain", "http://localhost:4222")),
 		NuxtPublicAPIURL:       r.text(r.resolve(cache, "nuxt_public_api_url", "http://localhost:4222")),
 		ImdbLists:              r.text(r.resolve(cache, "imdb_lists", "")),
+		ImdbBrowserWS:          r.text(r.resolve(cache, "imdb_browser_ws", "")),
 		TraktLists:             r.text(r.resolve(cache, "trakt_lists", "")),
 		TraktSpecialLists:      r.text(r.resolve(cache, "trakt_special_lists", "")),
 		TraktSpecialItemsLimit: normalizeNumber(r.resolve(cache, "trakt_special_items_limit", 20)),

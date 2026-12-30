@@ -151,9 +151,10 @@ func buildEngine(ctx context.Context, cfg config.Config, st engineStore, logger 
 	// Python's provider layer read SIMKL credentials from the environment only;
 	// the other provider settings come from the resolved settings snapshot.
 	provider.RegisterAll(provider.Options{
-		Settings: engineProviderSettings(values),
-		TMDB:     metadata,
-		DataDir:  cfg.DataDir,
+		Settings:  engineProviderSettings(values),
+		TMDB:      metadata,
+		DataDir:   cfg.DataDir,
+		BrowserWS: values.ImdbBrowserWS,
 	})
 
 	notifier := sync.Notifier(sync.NoopNotifier{})
@@ -277,6 +278,8 @@ func engineProviderSettings(values settings.Values) func(string) string {
 			return values.TraktClientID
 		case "trakt_special_items_limit":
 			return fmt.Sprint(values.TraktSpecialItemsLimit)
+		case "imdb_browser_ws":
+			return values.ImdbBrowserWS
 		case "simkl_client_id":
 			return engineGetenv("SIMKL_CLIENT_ID")
 		case "simkl_user_token":

@@ -1,17 +1,10 @@
 <template>
   <div class="space-y-6">
-    <!-- Header -->
-    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
-      <div>
-        <h1 class="text-4xl font-bold text-foreground titillium-web-bold bg-gradient-to-r from-purple-400 to-purple-600 bg-clip-text text-transparent">
-          Sync History
-        </h1>
-        <p class="text-muted-foreground mt-2 text-base">
-          View detailed history of all sync operations and their results
-        </p>
-      </div>
-
-      <div class="flex items-center gap-3">
+    <PageHeader
+      title="Sync History"
+      description="Detailed history of sync runs and their results."
+    >
+      <template #actions>
         <Button
           variant="secondary"
           :icon="RefreshIcon"
@@ -20,8 +13,8 @@
         >
           Refresh
         </Button>
-      </div>
-    </div>
+      </template>
+    </PageHeader>
 
     <!-- Quick Stats -->
     <div v-if="stats && stats.recent_stats" class="grid grid-cols-1 md:grid-cols-4 gap-3">
@@ -239,7 +232,7 @@ const loadSyncHistory = async (append: boolean = false) => {
     // Calculate date range from period
     let startDate: string | undefined
     const now = new Date()
-    
+
     if (filters.value.period === '24h') {
       const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000)
       startDate = yesterday.toISOString()
@@ -343,4 +336,3 @@ onMounted(async () => {
   ])
 })
 </script>
-

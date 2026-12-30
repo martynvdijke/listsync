@@ -1,17 +1,10 @@
 <template>
   <div class="space-y-6">
-    <!-- Header -->
-    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
-      <div>
-        <h1 class="text-4xl font-bold text-foreground titillium-web-bold bg-gradient-to-r from-purple-400 to-purple-600 bg-clip-text text-transparent">
-          Live Logs
-        </h1>
-        <p class="text-muted-foreground mt-2 text-base">
-          Real-time view of ListSync log files
-        </p>
-      </div>
-
-      <div class="flex items-center gap-3">
+    <PageHeader
+      title="Live Logs"
+      description="Real-time view of ListSync log files."
+    >
+      <template #actions>
         <Button
           v-if="isAutoRefresh"
           variant="secondary"
@@ -34,7 +27,7 @@
           :loading="isRefreshing"
           @click="handleRefresh"
         >
-          {{ isRefreshing ? 'Refreshing...' : 'Refresh' }}
+          Refresh
         </Button>
         <Button
           variant="secondary"
@@ -43,8 +36,8 @@
         >
           Download
         </Button>
-      </div>
-    </div>
+      </template>
+    </PageHeader>
 
     <!-- Tabs -->
     <div class="border-b border-purple-500/20">
@@ -79,21 +72,10 @@
       <div class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
         <div class="flex flex-wrap items-center gap-4">
           <div class="flex items-center gap-2">
-            <label class="text-[10px] font-bold text-foreground uppercase tracking-wide">Auto-refresh:</label>
-            <div class="flex items-center gap-1.5">
-              <input
-                type="checkbox"
-                v-model="isAutoRefresh"
-                class="w-3.5 h-3.5 text-purple-600 bg-card border-purple-500/30 rounded focus:ring-2 focus:ring-purple-500 focus:ring-offset-2 focus:ring-offset-background"
-              />
-              <span class="text-[10px] text-muted-foreground font-medium">{{ isAutoRefresh ? 'On' : 'Off' }}</span>
-            </div>
-          </div>
-          
-          <div class="flex items-center gap-2">
-            <label class="text-[10px] font-bold text-foreground uppercase tracking-wide">Interval:</label>
+            <label for="log-refresh-interval" class="text-xs font-medium text-muted-foreground">Interval</label>
             <div class="w-28">
               <Select
+                id="log-refresh-interval"
                 v-model="refreshInterval"
                 :options="intervalOptions"
               />
@@ -101,9 +83,10 @@
           </div>
 
           <div class="flex items-center gap-2">
-            <label class="text-[10px] font-bold text-foreground uppercase tracking-wide">Lines:</label>
+            <label for="log-line-count" class="text-xs font-medium text-muted-foreground">Lines</label>
             <div class="w-24">
               <Select
+                id="log-line-count"
                 v-model="maxLines"
                 :options="lineOptions"
               />
@@ -167,14 +150,14 @@
           <p class="text-lg font-medium mb-2">No log data available</p>
           <p class="text-sm">Click refresh to load logs</p>
         </div>
-        
+
         <div v-else class="space-y-1">
           <!-- Loading indicator for more logs -->
           <div v-if="isLoadingMore" class="text-center py-4 text-muted-foreground">
             <div class="animate-spin w-4 h-4 border-2 border-purple-500 border-t-transparent rounded-full mx-auto mb-2"></div>
             Loading more logs...
           </div>
-          
+
           <div
             v-for="(line, index) in displayLines"
             :key="index"
@@ -183,7 +166,7 @@
           >
             {{ line }}
           </div>
-          
+
           <!-- End of logs indicator -->
           <div v-if="!hasNextPage && logLines.length > 0" class="text-center py-4 text-muted-foreground text-sm">
             End of logs
@@ -263,20 +246,20 @@ const fetchLogs = async (page: number | null = null, append: boolean = false) =>
     } else {
       isLoadingMore.value = true
     }
-    
+
     const endpoint = activeTab.value === 'frontend' ? '/api/logs/live' : '/api/logs/backend'
-    
+
     // If this is initial load or refresh, fetch multiple pages starting from the last page
     let requestedPage = page
     let allLines: string[] = []
     let totalPagesCount = 1
     let totalLinesCount = 0
     let lastPageResponse: any = null
-    
+
     if (requestedPage === null) {
       // First fetch to get total pages
-      const metaResponse = await $fetch(endpoint, { 
-        params: { page: 1, limit: parseInt(maxLines.value), sort_order: 'asc' } 
+      const metaResponse = await $fetch(endpoint, {
+        params: { page: 1, limit: parseInt(maxLines.value), sort_order: 'asc' }
       })
       if (metaResponse.success) {
         totalPagesCount = metaResponse.total_pages
@@ -285,13 +268,13 @@ const fetchLogs = async (page: number | null = null, append: boolean = false) =>
       } else {
         requestedPage = 1
       }
-      
+
       // On initial load, fetch multiple pages backwards from the last page
       // to get enough log lines to display
       const targetLines = parseInt(maxLines.value)
       let currentPageNum = requestedPage
       const pagesToFetch: number[] = []
-      
+
       // Calculate how many pages we need to fetch
       // Start from last page and work backwards until we have enough lines
       while (currentPageNum >= 1 && pagesToFetch.length < totalPagesCount) {
@@ -302,11 +285,11 @@ const fetchLogs = async (page: number | null = null, append: boolean = false) =>
           break
         }
       }
-      
+
       // Reverse the array so we fetch from oldest to newest (e.g., [1, 2, 3] instead of [3, 2, 1])
       // This ensures chronological order: oldest logs at top, newest at bottom
       pagesToFetch.reverse()
-      
+
       // Fetch pages from oldest to newest and append them
       for (const pageNum of pagesToFetch) {
         const params = {
@@ -314,21 +297,21 @@ const fetchLogs = async (page: number | null = null, append: boolean = false) =>
           limit: parseInt(maxLines.value),
           sort_order: 'asc'
         }
-        
+
         const response = await $fetch(endpoint, { params })
-        
+
         if (response.success) {
           // Append lines in chronological order (oldest first, newest last)
           allLines = [...allLines, ...response.lines]
           lastPageResponse = response
-          
+
           // Stop if we have enough lines
           if (allLines.length >= targetLines) {
             break
           }
         }
       }
-      
+
       // Update pagination info from the last page response
       if (lastPageResponse) {
         currentPage.value = lastPageResponse.page
@@ -344,9 +327,9 @@ const fetchLogs = async (page: number | null = null, append: boolean = false) =>
         limit: parseInt(maxLines.value),
         sort_order: 'asc' // Get oldest to newest from API
       }
-      
+
       const response = await $fetch(endpoint, { params })
-      
+
       if (response.success) {
         allLines = response.lines
         currentPage.value = response.page
@@ -360,15 +343,15 @@ const fetchLogs = async (page: number | null = null, append: boolean = false) =>
         return
       }
     }
-    
+
     // Update log lines
     if (append) {
       // Save scroll position before adding content at top
       const oldScrollHeight = logContainer.value?.scrollHeight || 0
-      
+
       // Prepend older logs to the beginning
       logLines.value = [...allLines, ...logLines.value]
-      
+
       // Restore scroll position after DOM update
       nextTick(() => {
         if (logContainer.value) {
@@ -381,10 +364,10 @@ const fetchLogs = async (page: number | null = null, append: boolean = false) =>
       logLines.value = allLines
       isInitialLoad.value = false
     }
-    
+
     isConnected.value = true
     lastUpdated.value = new Date().toLocaleTimeString()
-    
+
     // Auto-scroll to bottom for new logs (only on initial load or refresh)
     if (!append) {
       nextTick(() => {
@@ -453,9 +436,9 @@ const handleScroll = () => {
     const { scrollTop, scrollHeight, clientHeight } = logContainer.value
     const isAtBottomNow = scrollTop + clientHeight >= scrollHeight - 10
     const isAtTop = scrollTop <= 10
-    
+
     isAtBottom.value = isAtBottomNow
-    
+
     // Load older logs when user scrolls to top (to see older messages)
     if (isAtTop && hasNextPage.value && !isLoadingMore.value) {
       loadOlderLogs()
@@ -465,7 +448,7 @@ const handleScroll = () => {
 
 const getLineClasses = (line: string) => {
   const classes = []
-  
+
   if (line.includes('ERROR') || line.includes('❌')) {
     classes.push('text-purple-600') // Darker purple for errors
   } else if (line.includes('WARN') || line.includes('⚠️')) {
@@ -479,7 +462,7 @@ const getLineClasses = (line: string) => {
   } else {
     classes.push('text-purple-200') // Light purple-gray for default
   }
-  
+
   return classes.join(' ')
 }
 
@@ -488,7 +471,7 @@ watch(refreshInterval, (newInterval) => {
   if (autoRefreshTimer.value) {
     clearInterval(autoRefreshTimer.value)
   }
-  
+
   if (isAutoRefresh.value) {
     autoRefreshTimer.value = setInterval(() => fetchLogs(null, false), parseInt(newInterval))
   }

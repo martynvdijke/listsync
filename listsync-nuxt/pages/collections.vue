@@ -1,41 +1,30 @@
 <template>
-  <div class="space-y-4 sm:space-y-6 px-2 sm:px-4 lg:px-0 pb-24 lg:pb-8 relative">
-    <!-- Page Header -->
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
-      <div>
-        <h1 class="text-2xl sm:text-3xl md:text-4xl font-bold text-foreground titillium-web-bold bg-gradient-to-r from-purple-400 to-purple-600 bg-clip-text text-transparent">
-          Collections
-        </h1>
-        <p class="text-muted-foreground mt-1.5 sm:mt-2 text-xs sm:text-sm">
-          Browse popular movie collections and sync them to Seerr
-        </p>
-      </div>
-
-      <div class="flex items-center gap-2">
+  <div class="relative space-y-6 pb-24 lg:pb-8">
+    <PageHeader
+      title="Collections"
+      description="Browse popular movie collections and sync them to Seerr."
+    >
+      <template #actions>
         <Button
           v-if="!selectionMode"
           variant="secondary"
           :icon="CheckSquareIcon"
-          @click="selectionMode = true"
-          class="touch-manipulation"
           size="sm"
+          @click="selectionMode = true"
         >
-          <span class="hidden sm:inline">Select</span>
-          <span class="sm:hidden">Select</span>
+          Select
         </Button>
         <Button
           variant="secondary"
           :icon="RefreshIcon"
           :loading="collectionsStore.loading"
-          @click="refreshData"
-          class="w-full sm:w-auto touch-manipulation"
           size="sm"
+          @click="refreshData"
         >
-          <span class="hidden sm:inline">Refresh</span>
-          <span class="sm:hidden">Refresh</span>
+          Refresh
         </Button>
-      </div>
-    </div>
+      </template>
+    </PageHeader>
 
     <!-- Random Picks Section -->
     <Card

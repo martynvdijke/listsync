@@ -41,11 +41,11 @@ export function useApiService() {
   // Error wrapper for consistent error handling
   const handleApiError = (error: any, endpoint: string): never => {
     console.error(`API Error [${endpoint}]:`, error)
-    
+
     // Extract error message from various error formats
     let errorMessage = 'An unexpected error occurred'
     let errorCode: string | undefined
-    
+
     if (error?.data?.detail) {
       // FastAPI error format: { detail: "message" }, or a structured detail
       // such as { message, errors: { field: reason } } from settings validation.
@@ -74,14 +74,14 @@ export function useApiService() {
     } else if (typeof error === 'string') {
       errorMessage = error
     }
-    
+
     // Create enhanced error with consistent format
     const enhancedError: any = new Error(errorMessage)
     enhancedError.statusCode = error?.statusCode || error?.status || 500
     enhancedError.code = errorCode || error?.code
     enhancedError.endpoint = endpoint
     enhancedError.originalError = error
-    
+
     throw enhancedError
   }
 
@@ -242,7 +242,7 @@ export function useApiService() {
 
     async getFailedItems(page: number = 1, limit: number = 50): Promise<FailedItemsResponse> {
       const response: any = await apiCall(`${baseURL}/failures?page=${page}&limit=${limit}`)
-      
+
       // Transform API response to expected format
       const failures: FailedItem[] = [
         ...(response.not_found || []).map((item: any) => ({
@@ -268,7 +268,7 @@ export function useApiService() {
           retryable: true,
         }))
       ]
-      
+
       return {
         items: failures,
         total: response.total_failures || 0,
@@ -440,14 +440,18 @@ export function useApiService() {
     },
 
     // Notifications
-    async testGotifyNotification(url: string, token: string) {
+    async testGotifyNotification(url: string, token?: string) {
+      const body: Record<string, string> = {
+        service: 'gotify',
+        url,
+      }
+      // Omitting the token lets the server use the stored Gotify token.
+      if (token !== undefined) {
+        body.token = token
+      }
       return apiCall(`${baseURL}/notifications/test`, {
         method: 'POST',
-        body: {
-          service: 'gotify',
-          url,
-          token
-        }
+        body,
       })
     },
 
@@ -463,11 +467,11 @@ export function useApiService() {
         limit: limit.toString(),
         offset: offset.toString(),
       })
-      
+
       if (type) params.append('type', type)
       if (startDate) params.append('start_date', startDate)
       if (endDate) params.append('end_date', endDate)
-      
+
       return apiCall(`${baseURL}/sync-history?${params.toString()}`)
     },
 
@@ -592,7 +596,7 @@ export function useApiService() {
     async requestSingleMedia(tmdbId: number, mediaType: string = 'movie', is4k?: boolean) {
       return apiCall(`${baseURL}/media/request`, {
         method: 'POST',
-        body: JSON.stringify({ 
+        body: JSON.stringify({
           tmdb_id: tmdbId,
           media_type: mediaType,
           is_4k: is4k
@@ -611,4 +615,3 @@ export function useApiService() {
     },
   }
 }
-

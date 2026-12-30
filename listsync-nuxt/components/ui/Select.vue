@@ -3,16 +3,19 @@
     <!-- Label -->
     <label v-if="label" :for="selectId" class="mb-1.5 block text-sm font-medium text-foreground">
       {{ label }}
-      <span v-if="required" class="text-red-500">*</span>
+      <span v-if="required" class="text-danger" aria-hidden="true">*</span>
     </label>
 
     <!-- Select Container -->
     <div class="relative">
       <select
         :id="selectId"
+        :name="name"
         :value="modelValue"
         :disabled="disabled"
         :required="required"
+        :aria-invalid="error ? 'true' : undefined"
+        :aria-describedby="(helperText || error) ? helperId : undefined"
         :class="selectClasses"
         @change="handleChange"
       >
@@ -34,7 +37,7 @@
     </div>
 
     <!-- Helper Text / Error -->
-    <p v-if="helperText || error" :class="helperClasses" class="mt-1.5 text-sm">
+    <p v-if="helperText || error" :id="helperId" :class="helperClasses" class="mt-1.5 text-xs sm:text-sm">
       {{ error || helperText }}
     </p>
   </div>
@@ -51,6 +54,8 @@ interface SelectOption {
 
 interface Props {
   modelValue?: string | number
+  id?: string
+  name?: string
   label?: string
   placeholder?: string
   options: Array<SelectOption | string | number>
@@ -70,7 +75,8 @@ const emit = defineEmits<{
   change: [value: string | number]
 }>()
 
-const selectId = computed(() => `select-${Math.random().toString(36).substr(2, 9)}`)
+const selectId = computed(() => props.id || `select-${Math.random().toString(36).slice(2, 11)}`)
+const helperId = computed(() => `${selectId.value}-help`)
 
 // Normalize options to SelectOption format
 const normalizedOptions = computed(() => {
@@ -96,34 +102,32 @@ const handleChange = (event: Event) => {
 const selectClasses = computed(() => {
   const baseClasses = [
     'w-full rounded-lg',
+    'h-11 sm:h-10',
     'bg-black/40 backdrop-blur-sm',
     'border transition-colors',
-    'text-foreground',
+    'text-base sm:text-sm text-foreground',
     'focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-black',
     'disabled:opacity-50 disabled:cursor-not-allowed',
     'px-3 py-2 pr-10',
     'appearance-none',
     'cursor-pointer',
-    // Dark theme option styling
     '[&>option]:bg-card',
     '[&>option]:text-foreground',
     '[&>option]:py-2',
   ]
 
-  // Error or normal border
   if (props.error) {
-    baseClasses.push('border-red-500 focus:ring-red-500')
+    baseClasses.push('border-danger focus:ring-danger/40')
   } else {
-    baseClasses.push('border-purple-500/20 focus:border-purple-500 focus:ring-purple-500')
+    baseClasses.push('border-purple-500/20 focus:border-purple-400 focus:ring-purple-500/50 hover:border-purple-500/40')
   }
 
   return baseClasses.join(' ')
 })
 
 const helperClasses = computed(() => {
-  return props.error 
-    ? 'text-red-400' 
+  return props.error
+    ? 'text-danger'
     : 'text-muted-foreground'
 })
 </script>
-

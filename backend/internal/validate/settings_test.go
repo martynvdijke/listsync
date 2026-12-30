@@ -14,6 +14,7 @@ func validSettings() map[string]any {
 		"frontend_domain":     "https://listsync.example.com",
 		"backend_domain":      "http://localhost:8000",
 		"nuxt_public_api_url": "https://api.example.com",
+		"imdb_browser_ws":     "ws://sockpuppetbrowser:3000/",
 		"sync_interval":       float64(24),
 		"timezone":            "Europe/Amsterdam",
 		"list_id":             "some-list",
@@ -90,6 +91,24 @@ func TestSettingsViolationsRejectsBadValues(t *testing.T) {
 			wantMsg: "Sync interval must be a number",
 		},
 		{
+			name:    "imdb browser ws with an http scheme",
+			mutate:  func(m map[string]any) { m["imdb_browser_ws"] = "http://sockpuppetbrowser:3000/" },
+			key:     "imdb_browser_ws",
+			wantMsg: "IMDb browser WebSocket URL must be a valid ws:// or wss:// URL",
+		},
+		{
+			name:    "imdb browser ws without a host",
+			mutate:  func(m map[string]any) { m["imdb_browser_ws"] = "ws://" },
+			key:     "imdb_browser_ws",
+			wantMsg: "IMDb browser WebSocket URL must be a valid ws:// or wss:// URL",
+		},
+		{
+			name:    "imdb browser ws malformed",
+			mutate:  func(m map[string]any) { m["imdb_browser_ws"] = "ws://[::1" },
+			key:     "imdb_browser_ws",
+			wantMsg: "IMDb browser WebSocket URL must be a valid ws:// or wss:// URL",
+		},
+		{
 			name:    "timezone that does not exist",
 			mutate:  func(m map[string]any) { m["timezone"] = "Not/AZone" },
 			key:     "timezone",
@@ -127,6 +146,7 @@ func TestSettingsViolationsSkipsBlankValues(t *testing.T) {
 	settings["frontend_domain"] = "  "
 	settings["backend_domain"] = ""
 	settings["nuxt_public_api_url"] = " "
+	settings["imdb_browser_ws"] = "  \t"
 	settings["timezone"] = "   "
 	settings["sync_interval"] = ""
 

@@ -178,16 +178,19 @@ IMDB_ITEM_LIMIT=100
 # Custom user agent (optional)
 IMDB_USER_AGENT="ListSync/1.0"
 
-# Optional browser fallback (only when IMDb's AWS WAF blocks direct HTTP)
+# Optional browser fallback seed/fallback (only when IMDb's AWS WAF blocks direct HTTP)
 IMDB_BROWSER_WS=ws://sockpuppetbrowser:3000/
 ```
 
 IMDb uses its public HTTP/JSON pages by default. Datacenter IPs are sometimes
-served an AWS WAF challenge (HTTP 202) instead. Pointing `IMDB_BROWSER_WS` at a
-Chrome DevTools Protocol browser (for example `sockpuppetbrowser`) lets the
-provider retry a blocked fetch in that browser, which solves the challenge with
-a desktop User-Agent. It is off by default, the browser runs outside this
-image, and only one browser fetch runs at a time.
+served an AWS WAF challenge (HTTP 202) instead. Configuring a Chrome DevTools
+Protocol browser (for example `sockpuppetbrowser`) lets the provider retry a
+blocked fetch in that browser, which solves the challenge with a desktop
+User-Agent. Set it from the dashboard as `imdb_browser_ws` (the API stores it
+in the database); that setting takes precedence. `IMDB_BROWSER_WS` seeds the
+setting when migrating `.env` values and acts as the fallback when no database
+setting exists. It is off by default, the browser runs outside this image, and
+only one browser fetch runs at a time.
 
 ### Trakt Lists
 
@@ -379,9 +382,10 @@ LISTS_SYNC_DATA_DIR=data
 RUNNING_IN_DOCKER=true
 ```
 
-The image ships no browser. `IMDB_BROWSER_WS` only names an external Chrome
-DevTools Protocol browser for IMDb's WAF fallback; without it, IMDb stays on
-the direct HTTP path.
+The image ships no browser. `imdb_browser_ws` (UI/API setting) and its
+`IMDB_BROWSER_WS` environment seed/fallback only name an external Chrome
+DevTools Protocol browser for IMDb's WAF fallback; without a configured
+endpoint, IMDb stays on the direct HTTP path.
 
 ## 🔐 Security Configuration
 

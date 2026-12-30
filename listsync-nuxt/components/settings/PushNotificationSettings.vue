@@ -1,100 +1,82 @@
 <template>
-  <Card class="glass-card border border-purple-500/30 hover:border-purple-400/50 transition-all duration-300">
-    <div class="space-y-6">
-      <div class="flex items-center gap-2.5">
-        <div class="p-2 rounded-lg bg-gradient-to-br from-purple-600/20 to-purple-500/10 border border-purple-500/30">
-          <BellRingIcon class="w-4 h-4 text-purple-400" />
-        </div>
-        <div>
-          <h3 class="text-base font-bold titillium-web-semibold">Browser Push Notifications</h3>
-          <p class="text-[10px] text-muted-foreground font-medium">
-            Firebase Cloud Messaging for this browser
-          </p>
-        </div>
+  <SettingsSection
+    title="Browser Push Notifications"
+    description="Firebase Cloud Messaging for this browser"
+    :icon="BellRingIcon"
+  >
+    <template #actions>
+      <span
+        class="inline-flex items-center rounded-full border px-2.5 py-1 text-xs font-medium"
+        :class="registered
+          ? 'border-success/30 bg-success/10 text-success'
+          : 'border-border bg-muted/50 text-muted-foreground'"
+      >
+        {{ registered ? 'Registered' : 'Not registered' }}
+      </span>
+    </template>
+
+    <dl class="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+      <div class="flex items-center justify-between gap-3">
+        <dt class="text-muted-foreground">Browser support</dt>
+        <dd :class="supported ? 'text-success' : 'text-warning'">
+          {{ supported ? 'Supported' : 'Unavailable' }}
+        </dd>
       </div>
-
-      <div class="p-4 rounded-lg bg-gradient-to-br from-purple-600/20 to-purple-500/10 border border-purple-500/25 space-y-4">
-        <div class="flex items-center justify-between gap-3">
-          <div class="flex items-center gap-2">
-            <SmartphoneIcon class="w-4 h-4 text-purple-400" />
-            <span class="text-xs font-bold text-purple-300 uppercase tracking-wide">This device</span>
-          </div>
-          <span
-            :class="[
-              'text-xs font-bold px-2 py-1 rounded-full border',
-              registered
-                ? 'text-green-400 border-green-500/40 bg-green-500/10'
-                : 'text-gray-400 border-gray-500/40 bg-gray-500/10'
-            ]"
-          >
-            {{ registered ? 'REGISTERED' : 'NOT REGISTERED' }}
-          </span>
-        </div>
-
-        <div class="grid gap-2 text-xs text-muted-foreground">
-          <div class="flex items-center justify-between gap-3">
-            <span>Browser support</span>
-            <span :class="supported ? 'text-green-400' : 'text-amber-400'">
-              {{ supported ? 'Supported' : 'Unavailable' }}
-            </span>
-          </div>
-          <div class="flex items-center justify-between gap-3">
-            <span>Permission</span>
-            <span :class="permission === 'granted' ? 'text-green-400' : 'text-amber-400'">
-              {{ permission }}
-            </span>
-          </div>
-          <div class="flex items-center justify-between gap-3">
-            <span>Server sender</span>
-            <span :class="status.configured ? 'text-green-400' : 'text-amber-400'">
-              {{ status.configured ? `Ready (${status.project_id})` : 'Not configured' }}
-            </span>
-          </div>
-          <div class="flex items-center justify-between gap-3">
-            <span>Registered devices</span>
-            <span class="text-foreground">{{ status.token_count }}</span>
-          </div>
-        </div>
-
-        <p v-if="status.error || error" class="text-xs text-amber-400 break-words">
-          {{ error || status.error }}
-        </p>
-
-        <div class="flex flex-wrap items-center gap-2">
-          <Button
-            v-if="!registered"
-            variant="primary"
-            size="sm"
-            :loading="busy"
-            :disabled="!supported || !clientConfigured"
-            @click="onEnable"
-          >
-            <BellRingIcon class="w-4 h-4 mr-2" />
-            Enable on this device
-          </Button>
-          <Button v-else variant="secondary" size="sm" :loading="busy" @click="onDisable">
-            <BellOffIcon class="w-4 h-4 mr-2" />
-            Disable on this device
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            :loading="busy"
-            :disabled="!registered || !status.configured"
-            @click="onTest"
-          >
-            <SendIcon class="w-4 h-4 mr-2" />
-            Send test
-          </Button>
-        </div>
-
-        <p class="text-xs text-muted-foreground">
-          Push notifications are delivered by Firebase when the browser is closed too. Each browser or
-          device registers separately; the setting follows the signed-in account.
-        </p>
+      <div class="flex items-center justify-between gap-3">
+        <dt class="text-muted-foreground">Permission</dt>
+        <dd :class="permission === 'granted' ? 'text-success' : 'text-warning'">
+          {{ permission }}
+        </dd>
       </div>
+      <div class="flex items-center justify-between gap-3">
+        <dt class="text-muted-foreground">Server sender</dt>
+        <dd :class="status.configured ? 'text-success' : 'text-warning'">
+          {{ status.configured ? `Ready (${status.project_id})` : 'Not configured' }}
+        </dd>
+      </div>
+      <div class="flex items-center justify-between gap-3">
+        <dt class="text-muted-foreground">Registered devices</dt>
+        <dd class="text-foreground">{{ status.token_count }}</dd>
+      </div>
+    </dl>
+
+    <p v-if="status.error || error" class="text-sm text-warning break-words">
+      {{ error || status.error }}
+    </p>
+
+    <div class="flex flex-wrap items-center gap-2">
+      <Button
+        v-if="!registered"
+        variant="primary"
+        size="sm"
+        :loading="busy"
+        :disabled="!supported || !clientConfigured"
+        @click="onEnable"
+      >
+        <BellRingIcon v-if="!busy" class="w-4 h-4 mr-2" />
+        Enable on this device
+      </Button>
+      <Button v-else variant="secondary" size="sm" :loading="busy" @click="onDisable">
+        <BellOffIcon v-if="!busy" class="w-4 h-4 mr-2" />
+        Disable on this device
+      </Button>
+      <Button
+        variant="secondary"
+        size="sm"
+        :loading="busy"
+        :disabled="!registered || !status.configured"
+        @click="onTest"
+      >
+        <SendIcon v-if="!busy" class="w-4 h-4 mr-2" />
+        Send test
+      </Button>
     </div>
-  </Card>
+
+    <p class="text-xs sm:text-sm text-muted-foreground">
+      Push notifications are delivered by Firebase even when the browser is closed. Each browser or
+      device registers separately; the setting follows the signed-in account.
+    </p>
+  </SettingsSection>
 </template>
 
 <script setup lang="ts">
@@ -102,7 +84,6 @@ import {
   BellRing as BellRingIcon,
   BellOff as BellOffIcon,
   Send as SendIcon,
-  Smartphone as SmartphoneIcon,
 } from 'lucide-vue-next'
 import { usePushNotifications } from '~/composables/usePushNotifications'
 

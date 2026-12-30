@@ -3,26 +3,33 @@
     <!-- Label -->
     <label v-if="label" :for="inputId" class="mb-1.5 block text-sm font-medium text-foreground">
       {{ label }}
-      <span v-if="required" class="text-red-500">*</span>
+      <span v-if="required" class="text-danger" aria-hidden="true">*</span>
     </label>
 
     <!-- Input Container -->
     <div class="relative">
       <!-- Icon (left) -->
-      <div v-if="icon" class="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">
+      <div v-if="icon" class="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none">
         <component :is="icon" :size="18" />
       </div>
 
       <!-- Input Field -->
       <input
         :id="inputId"
+        :name="name"
         :type="type"
         :value="modelValue"
         :placeholder="placeholder"
         :disabled="disabled"
         :required="required"
         :readonly="readonly"
+        :min="min"
+        :max="max"
+        :step="step"
+        :inputmode="inputmode"
         :autocomplete="autocomplete"
+        :aria-invalid="error ? 'true' : undefined"
+        :aria-describedby="(helperText || error) ? helperId : undefined"
         :class="inputClasses"
         @input="handleInput"
         @blur="handleBlur"
@@ -34,6 +41,7 @@
         v-if="clearable && modelValue && !disabled && !readonly"
         type="button"
         class="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+        aria-label="Clear input"
         @click="handleClear"
       >
         <component :is="XIcon" :size="16" />
@@ -41,7 +49,7 @@
     </div>
 
     <!-- Helper Text / Error -->
-    <p v-if="helperText || error" :class="helperClasses" class="mt-1.5 text-sm">
+    <p v-if="helperText || error" :id="helperId" :class="helperClasses" class="mt-1.5 text-xs sm:text-sm">
       {{ error || helperText }}
     </p>
   </div>
@@ -53,6 +61,8 @@ import type { Component } from 'vue'
 
 interface Props {
   modelValue?: string | number
+  id?: string
+  name?: string
   label?: string
   placeholder?: string
   type?: 'text' | 'email' | 'password' | 'number' | 'url' | 'search' | 'tel'
@@ -64,6 +74,10 @@ interface Props {
   icon?: Component
   clearable?: boolean
   autocomplete?: string
+  min?: number | string
+  max?: number | string
+  step?: number | string
+  inputmode?: 'text' | 'numeric' | 'decimal' | 'url' | 'search' | 'email' | 'tel'
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -81,7 +95,8 @@ const emit = defineEmits<{
   focus: [event: FocusEvent]
 }>()
 
-const inputId = computed(() => `input-${Math.random().toString(36).substr(2, 9)}`)
+const inputId = computed(() => props.id || `input-${Math.random().toString(36).slice(2, 11)}`)
+const helperId = computed(() => `${inputId.value}-help`)
 
 const handleInput = (event: Event) => {
   const target = event.target as HTMLInputElement
@@ -102,44 +117,39 @@ const handleClear = () => {
 
 const inputClasses = computed(() => {
   const baseClasses = [
-    'w-full rounded-xl',  // More rounded (12px)
-    'h-11 sm:h-10',  // Larger on mobile (44px), standard on desktop (40px)
+    'w-full rounded-lg',
+    'h-11 sm:h-10',
     'bg-black/40 backdrop-blur-sm',
-    'border-2 transition-all duration-200',  // Thicker border, smooth transition
-    'text-base sm:text-sm',  // Larger text on mobile for better readability
+    'border transition-colors duration-200',
+    'text-base sm:text-sm',
     'text-foreground placeholder:text-muted-foreground/60',
     'focus:outline-none focus:ring-2 focus:ring-purple-500/50 focus:ring-offset-0',
-    'focus:scale-[1.01]',  // Subtle scale on focus
-    'hover:border-purple-500/40 hover:shadow-sm hover:shadow-purple-500/10',  // Hover state with glow
+    'hover:border-purple-500/40',
     'disabled:opacity-50 disabled:cursor-not-allowed',
-    'px-4 py-2.5 sm:py-2',  // More padding on mobile
-    'touch-manipulation',  // Better touch handling
+    'px-3.5 py-2',
+    'touch-manipulation',
   ]
 
-  // Add padding for icon
   if (props.icon) {
     baseClasses.push('pl-10')
   }
 
-  // Add padding for clear button
   if (props.clearable && props.modelValue) {
     baseClasses.push('pr-10')
   }
 
-  // Error or normal border
   if (props.error) {
-    baseClasses.push('border-red-500 focus:ring-red-500/50 focus:border-red-600')
+    baseClasses.push('border-danger focus:ring-danger/40 focus:border-danger')
   } else {
-    baseClasses.push('border-purple-500/20 focus:border-purple-500')
+    baseClasses.push('border-purple-500/20 focus:border-purple-400')
   }
 
   return baseClasses.join(' ')
 })
 
 const helperClasses = computed(() => {
-  return props.error 
-    ? 'text-red-400' 
+  return props.error
+    ? 'text-danger'
     : 'text-muted-foreground'
 })
 </script>
-

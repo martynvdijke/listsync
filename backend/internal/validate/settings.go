@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"net/url"
 	"strconv"
 	"strings"
 )
@@ -91,6 +92,15 @@ func SettingsViolations(values map[string]any) map[string]string {
 		}
 	}
 
+	if raw, ok := values["imdb_browser_ws"]; ok {
+		text := valueAsString(raw)
+		if raw != nil && strings.TrimSpace(text) != "" {
+			if !validWebSocketURL(strings.TrimSpace(text)) {
+				violations["imdb_browser_ws"] = "IMDb browser WebSocket URL must be a valid ws:// or wss:// URL"
+			}
+		}
+	}
+
 	if raw, ok := values["timezone"]; ok {
 		text := valueAsString(raw)
 		if raw != nil && strings.TrimSpace(text) != "" {
@@ -106,6 +116,18 @@ func SettingsViolations(values map[string]any) map[string]string {
 	}
 
 	return violations
+}
+
+// validWebSocketURL reports whether raw is a ws:// or wss:// URL with a host.
+func validWebSocketURL(raw string) bool {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	if parsed.Scheme != "ws" && parsed.Scheme != "wss" {
+		return false
+	}
+	return parsed.Hostname() != ""
 }
 
 // isAbsentInterval mirrors Python's `not in (None, "")`: those two values mean

@@ -1,26 +1,21 @@
 <template>
-  <div class="space-y-6 sm:space-y-8 px-2 sm:px-0">
-    <!-- Welcome Header -->
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
-      <div>
-        <h1 class="text-2xl sm:text-3xl md:text-4xl font-bold text-foreground titillium-web-bold bg-gradient-to-r from-purple-400 to-purple-600 bg-clip-text text-transparent">
-          Dashboard
-        </h1>
-        <p class="text-muted-foreground mt-1.5 sm:mt-2 text-sm sm:text-base">
-          Welcome back! Here's what's happening with your sync.
-        </p>
-      </div>
-
-      <Button
-        variant="primary"
-        :icon="RefreshIcon"
-        :loading="isRefreshing"
-        @click="refreshData"
-        class="w-full sm:w-auto touch-manipulation"
-      >
-        Refresh
-      </Button>
-    </div>
+  <div class="space-y-6">
+    <PageHeader
+      title="Dashboard"
+      description="Sync status, recent items, and recent activity."
+    >
+      <template #actions>
+        <Button
+          variant="primary"
+          :icon="RefreshIcon"
+          :loading="isRefreshing"
+          class="w-full sm:w-auto"
+          @click="refreshData"
+        >
+          Refresh
+        </Button>
+      </template>
+    </PageHeader>
 
     <!-- Loading State with Skeletons -->
     <template v-if="isInitialLoading">
@@ -121,7 +116,7 @@
     <template v-else>
       <!-- Sync Progress Indicator (Top) -->
       <SyncProgressIndicator />
-      
+
       <!-- Stats Overview with View All Link -->
       <div v-if="statsStore.syncStats" class="space-y-3 sm:space-y-4">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-0">
@@ -204,7 +199,7 @@
               <component :is="ArrowRightIcon" :size="14" class="sm:w-4 sm:h-4 group-hover:translate-x-1 transition-transform" />
             </NuxtLink>
           </div>
-          
+
           <!-- First Sync in Progress Message -->
           <Card v-if="!syncHistoryStats || syncHistoryStats.total_sessions === 0" variant="default" class="glass-card">
             <div class="text-center py-6 sm:py-8 px-4">
@@ -215,7 +210,7 @@
               </p>
             </div>
           </Card>
-          
+
           <!-- Sync History Stats (when available) -->
           <SyncHistoryOverview v-else :stats="syncHistoryStats" />
         </div>
@@ -233,44 +228,6 @@
     </template>
 
     <!-- Connection Status - Hidden (polling works fine) -->
-
-    <!-- Floating Quick Actions Menu -->
-    <QuickActions />
-
-    <!-- Sync In Progress Modal/Indicator -->
-    <Transition name="fade">
-      <div
-        v-if="syncStore.isSyncing"
-        class="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 left-4 sm:left-auto z-50 max-w-sm sm:max-w-sm mx-auto sm:mx-0"
-      >
-        <Card
-          variant="default"
-          class="glass-card border-2 border-purple-500/50 bg-gradient-to-r from-purple-600/20 to-purple-500/10 shadow-2xl"
-        >
-          <div class="flex items-center gap-2 sm:gap-3 p-3 sm:p-4">
-            <div class="flex-shrink-0">
-              <RefreshIcon class="w-4 h-4 sm:w-5 sm:h-5 text-purple-400 animate-spin" />
-            </div>
-            <div class="flex-1 min-w-0">
-              <h4 class="text-xs sm:text-sm font-bold text-foreground truncate">
-                Sync in Progress
-              </h4>
-              <p class="text-[10px] sm:text-xs text-muted-foreground truncate">
-                {{ syncStore.liveSyncStatus?.sync_type === 'full' ? 'Full sync' : 'Single list sync' }} is running...
-              </p>
-            </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              @click="navigateTo('/logs')"
-              class="flex-shrink-0 touch-manipulation text-xs sm:text-sm min-h-[36px] sm:min-h-[44px]"
-            >
-              View Logs
-            </Button>
-          </div>
-        </Card>
-      </div>
-    </Transition>
   </div>
 </template>
 
@@ -280,7 +237,7 @@ import {
   Layers as LayersIcon,
   ArrowRight as ArrowRightIcon,
 } from 'lucide-vue-next'
-import { Transition, watch } from 'vue'
+import { watch } from 'vue'
 import type { RecentActivity, SyncHistoryStats } from '~/types'
 import PosterCard from '~/components/items/PosterCard.vue'
 import PosterCardSkeleton from '~/components/items/PosterCardSkeleton.vue'
@@ -293,9 +250,6 @@ const statsStore = useStatsStore()
 const systemStore = useSystemStore()
 const syncStore = useSyncStore()
 const { showSuccess, showError } = useToast()
-
-// Polling-based updates (SSE disabled - backend doesn't support it yet)
-const showConnectionStatus = ref(false)
 
 // Set page title
 useHead({
@@ -320,7 +274,7 @@ const fetchRecentActivities = async () => {
   try {
     const api = useApiService()
     const response: any = await api.getRecentActivity(20, 1) // Use max allowed limit, page 1
-    
+
     // Map API response to component format - limit to 4 for dashboard
     if (response && response.items && Array.isArray(response.items)) {
       recentActivities.value = response.items.slice(0, 4).map((item: any, index: number) => ({
@@ -346,7 +300,7 @@ const fetchRecentActivities = async () => {
 const fetchSyncHistoryStats = async () => {
   try {
     const api = useApiService()
-    syncHistoryStats.value = await api.getSyncHistoryStats()
+    syncHistoryStats.value = (await api.getSyncHistoryStats()) as SyncHistoryStats
   } catch (error) {
     console.error('Error fetching sync history stats:', error)
     syncHistoryStats.value = null
@@ -359,7 +313,7 @@ const fetchRecentItems = async () => {
   try {
     const api = useApiService()
     const response: any = await api.getEnrichedItems(1, 6)
-    
+
     if (response && response.items && Array.isArray(response.items)) {
       recentItems.value = response.items
     } else {
@@ -377,7 +331,7 @@ const fetchRecentItems = async () => {
 const fetchDashboardData = async () => {
   try {
     loadError.value = null
-    
+
     await Promise.all([
       statsStore.fetchStats().catch(err => {
         console.warn('Stats fetch failed (will retry):', err)
@@ -404,19 +358,19 @@ const fetchDashboardData = async () => {
         // Don't throw - history might not exist yet
       }),
     ])
-    
+
     // Successfully loaded
     retryCount.value = 0
     loadError.value = null
   } catch (error: any) {
     console.error('Error loading dashboard:', error)
     loadError.value = error.message || 'Failed to load dashboard data'
-    
+
     // Retry if we haven't exceeded max retries
     if (retryCount.value < maxRetries) {
       retryCount.value++
       console.log(`Retrying dashboard load (attempt ${retryCount.value}/${maxRetries})...`)
-      
+
       // Retry after 5 seconds
       setTimeout(() => {
         fetchDashboardData()
@@ -454,21 +408,21 @@ const refreshData = async () => {
 // Fetch data on mount and setup polling
 onMounted(() => {
   fetchDashboardData()
-  
+
   // Fetch sync status on mount
   syncStore.fetchLiveSyncStatus()
-  
+
   // Auto-refresh every 30 seconds via polling (or 5 seconds when syncing)
   // Note: fetchRecentItems() excluded from polling to avoid distracting animations
   // Recent items only update after manual refresh or when a sync completes
   if (process.client) {
     let pollingInterval: NodeJS.Timeout | null = null
-    
+
     const startPolling = () => {
       if (pollingInterval) {
         clearInterval(pollingInterval)
       }
-      
+
       const poll = async () => {
         await Promise.all([
           statsStore.fetchStats(),
@@ -477,10 +431,10 @@ onMounted(() => {
           syncStore.fetchLiveSyncStatus(), // Include sync status
         ])
       }
-      
+
       // Poll immediately
       poll()
-      
+
       // Then poll at dynamic interval
       const updateInterval = () => {
         const interval = syncStore.isSyncing ? 5000 : 30000
@@ -489,24 +443,24 @@ onMounted(() => {
         }
         pollingInterval = setInterval(poll, interval)
       }
-      
+
       updateInterval()
-      
+
       // Watch for sync status changes and update interval
       watch(() => syncStore.isSyncing, () => {
         updateInterval()
       }, { immediate: false })
     }
-    
+
     startPolling()
-    
+
     // Cleanup on unmount
     onUnmounted(() => {
       if (pollingInterval) {
         clearInterval(pollingInterval)
       }
     })
-    
+
     // Prefetch items page data in background for instant navigation
     // Wait 2 seconds after dashboard loads, then prefetch
     setTimeout(() => {
@@ -530,4 +484,3 @@ onMounted(() => {
   transform: translateY(10px);
 }
 </style>
-

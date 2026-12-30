@@ -151,6 +151,7 @@ func TestBuildEngineWiring(t *testing.T) {
 			setting("overseerr_url", "http://seerr.local"),
 			setting("overseerr_api_key", "secret-key"),
 			setting("overseerr_user_id", "7"),
+			setting("imdb_browser_ws", "ws://db-sockpuppet:3000/"),
 			setting("tmdb_key", "tmdb-key"),
 			setting("trakt_client_id", "trakt-client"),
 			setting("trakt_special_items_limit", "5"),
@@ -183,6 +184,15 @@ func TestBuildEngineWiring(t *testing.T) {
 	}
 	if !strings.Contains(buffer.String(), "overseerr_user_id=7") {
 		t.Errorf("log = %q, want the configured default requester", buffer.String())
+	}
+}
+
+func TestEngineProviderSettingsExposesImdbBrowserWS(t *testing.T) {
+	values := settings.DefaultValues()
+	values.ImdbBrowserWS = "ws://db-sockpuppet:3000/"
+	get := engineProviderSettings(values)
+	if got := get("imdb_browser_ws"); got != "ws://db-sockpuppet:3000/" {
+		t.Fatalf("engineProviderSettings(imdb_browser_ws) = %q, want resolved setting", got)
 	}
 }
 

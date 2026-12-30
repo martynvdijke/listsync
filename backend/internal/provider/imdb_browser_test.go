@@ -302,6 +302,24 @@ func TestIMDbBrowserEnvEndpoint(t *testing.T) {
 	}
 }
 
+func TestIMDbBrowserExplicitEndpointOverridesEnv(t *testing.T) {
+	resetCooldown(t)
+	direct := blockedDirectServer(t)
+	_, browser := newFakeCDP(t, "content", contentPage)
+	t.Setenv("IMDB_BROWSER_WS", "ws://127.0.0.1:1")
+
+	items, err := NewIMDb(Options{
+		HTTPClient: direct.Client(),
+		BrowserWS:  wsURL(t, browser.URL),
+	}).Fetch(context.Background(), direct.URL+"/chart/top")
+	if err != nil {
+		t.Fatalf("Fetch: %v", err)
+	}
+	if len(items) != 2 {
+		t.Fatalf("items = %d, want 2", len(items))
+	}
+}
+
 func TestIMDbBrowserSerialisesFetches(t *testing.T) {
 	resetCooldown(t)
 	direct := blockedDirectServer(t)

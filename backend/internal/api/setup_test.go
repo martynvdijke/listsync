@@ -438,7 +438,7 @@ func setMigrationEnv(t *testing.T) {
 		"TRAKT_CLIENT_ID", "SYNC_INTERVAL", "AUTOMATED_MODE", "TZ",
 		"GOTIFY_URL", "GOTIFY_TOKEN",
 		"FRONTEND_DOMAIN", "BACKEND_DOMAIN", "NUXT_PUBLIC_API_URL",
-		"IMDB_LISTS", "TRAKT_LISTS", "TRAKT_SPECIAL_LISTS", "TRAKT_SPECIAL_ITEMS_LIMIT",
+		"IMDB_LISTS", "IMDB_BROWSER_WS", "TRAKT_LISTS", "TRAKT_SPECIAL_LISTS", "TRAKT_SPECIAL_ITEMS_LIMIT",
 		"LETTERBOXD_LISTS", "ANILIST_LISTS", "MDBLIST_LISTS", "STEVENLU_LISTS",
 		"TMDB_KEY", "TMDB_LISTS", "TVDB_LISTS", "SIMKL_LISTS",
 	}
@@ -453,6 +453,7 @@ func setMigrationEnv(t *testing.T) {
 	t.Setenv("AUTOMATED_MODE", "false")
 	t.Setenv("TZ", "Europe/Amsterdam")
 	t.Setenv("IMDB_LISTS", "ls1")
+	t.Setenv("IMDB_BROWSER_WS", "ws://sockpuppetbrowser:3000/")
 }
 
 func TestSetupMigrateFromEnv(t *testing.T) {
@@ -465,8 +466,8 @@ func TestSetupMigrateFromEnv(t *testing.T) {
 		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
 	}
 	body := seerrDecode(t, recorder)
-	if body["success"] != true || body["message"] != "Successfully migrated 10 settings from .env to database" ||
-		body["settings_migrated"] != float64(10) {
+	if body["success"] != true || body["message"] != "Successfully migrated 11 settings from .env to database" ||
+		body["settings_migrated"] != float64(11) {
 		t.Fatalf("body = %#v", body)
 	}
 
@@ -479,6 +480,9 @@ func TestSetupMigrateFromEnv(t *testing.T) {
 	}
 	if got := saved["sync_interval"]; got.Value != "6" || got.SettingType != "integer" {
 		t.Fatalf("sync_interval = %#v", got)
+	}
+	if got := saved["imdb_browser_ws"]; got.Value != "ws://sockpuppetbrowser:3000/" || got.SettingType != "string" {
+		t.Fatalf("imdb_browser_ws = %#v", got)
 	}
 	if got := saved["timezone"]; got.Value != "Europe/Amsterdam" {
 		t.Fatalf("timezone = %#v", got)

@@ -1,30 +1,33 @@
 <template>
-  <Card class="glass-card p-2 border border-purple-500/30 hover:border-purple-400/50 transition-all duration-300">
-    <div class="flex items-center gap-2 overflow-x-auto">
+  <div class="glass-card rounded-xl border border-purple-500/20 p-1.5">
+    <div role="tablist" aria-label="Activity views" class="flex items-center gap-1 overflow-x-auto">
       <button
         v-for="tab in tabs"
+        :id="`history-tab-${tab.id}`"
         :key="tab.id"
-        class="flex items-center gap-1.5 px-3 py-2 rounded-lg whitespace-nowrap transition-all duration-200"
-        :class="[
-          activeTab === tab.id
-            ? 'bg-purple-600/20 text-purple-300 border border-purple-500/30 shadow-sm'
-            : 'hover:bg-purple-500/10 text-muted-foreground hover:text-purple-300 border border-transparent'
-        ]"
+        type="button"
+        role="tab"
+        :aria-selected="activeTab === tab.id"
+        :tabindex="activeTab === tab.id ? 0 : -1"
+        class="flex flex-shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 py-2 text-sm font-medium transition-colors"
+        :class="activeTab === tab.id
+          ? 'border-purple-500/30 bg-purple-600/20 text-purple-200'
+          : 'border-transparent text-muted-foreground hover:bg-purple-500/10 hover:text-purple-200'"
         @click="$emit('update:active-tab', tab.id)"
+        @keydown="handleKeydown($event, tab.id)"
       >
-        <component :is="tab.icon" class="w-3.5 h-3.5 flex-shrink-0" />
-        <span class="text-xs font-bold uppercase tracking-wide">{{ tab.label }}</span>
-        <Badge
+        <component :is="tab.icon" class="h-4 w-4 flex-shrink-0" />
+        <span>{{ tab.label }}</span>
+        <span
           v-if="counts[tab.id] !== undefined"
-          :variant="activeTab === tab.id ? 'default' : 'secondary'"
-          size="sm"
-          class="ml-1 text-[10px]"
+          class="ml-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums"
+          :class="activeTab === tab.id ? 'bg-purple-500/30 text-purple-100' : 'bg-white/5 text-muted-foreground'"
         >
           {{ formatCount(counts[tab.id]) }}
-        </Badge>
+        </span>
       </button>
     </div>
-  </Card>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -45,47 +48,42 @@ withDefaults(defineProps<Props>(), {
   counts: () => ({}),
 })
 
-defineEmits<{
+const emit = defineEmits<{
   'update:active-tab': [tab: string]
 }>()
 
 const tabs = [
-  {
-    id: 'recent',
-    label: 'Recent Activity',
-    icon: ActivityIcon,
-  },
-  {
-    id: 'processed',
-    label: 'Processed',
-    icon: DatabaseIcon,
-  },
-  {
-    id: 'requested',
-    label: 'Requested',
-    icon: SendIcon,
-  },
-  {
-    id: 'success',
-    label: 'Successful',
-    icon: CheckCircleIcon,
-  },
-  {
-    id: 'failed',
-    label: 'Failed',
-    icon: XCircleIcon,
-  },
+  { id: 'recent', label: 'Recent', icon: ActivityIcon },
+  { id: 'processed', label: 'Processed', icon: DatabaseIcon },
+  { id: 'requested', label: 'Requested', icon: SendIcon },
+  { id: 'success', label: 'Successful', icon: CheckCircleIcon },
+  { id: 'failed', label: 'Failed', icon: XCircleIcon },
 ]
 
-// Format count for display
+const tabIds = tabs.map(tab => tab.id)
+
+const handleKeydown = (event: KeyboardEvent, currentId: string) => {
+  const currentIndex = tabIds.indexOf(currentId)
+  if (currentIndex === -1) return
+
+  let nextIndex: number | null = null
+  if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % tabIds.length
+  else if (event.key === 'ArrowLeft') nextIndex = (currentIndex - 1 + tabIds.length) % tabIds.length
+  else if (event.key === 'Home') nextIndex = 0
+  else if (event.key === 'End') nextIndex = tabIds.length - 1
+  if (nextIndex === null) return
+
+  event.preventDefault()
+  const nextId = tabIds[nextIndex]
+  emit('update:active-tab', nextId)
+  nextTick(() => {
+    document.getElementById(`history-tab-${nextId}`)?.focus()
+  })
+}
+
 const formatCount = (count: number) => {
-  if (count >= 1000000) {
-    return `${(count / 1000000).toFixed(1)}M`
-  }
-  if (count >= 1000) {
-    return `${(count / 1000).toFixed(1)}K`
-  }
+  if (count >= 1000000) return `${(count / 1000000).toFixed(1)}M`
+  if (count >= 1000) return `${(count / 1000).toFixed(1)}K`
   return count.toString()
 }
 </script>
-

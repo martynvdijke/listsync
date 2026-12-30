@@ -1,43 +1,37 @@
 <template>
   <ClientOnly fallback-tag="div" fallback="Loading lists...">
-    <div class="space-y-4 sm:space-y-6 px-2 sm:px-0">
+    <div class="space-y-6 pb-20 lg:pb-8">
     <!-- Header -->
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
-      <div>
-        <h1 class="text-2xl sm:text-3xl md:text-4xl font-bold text-foreground titillium-web-bold bg-gradient-to-r from-purple-400 to-purple-600 bg-clip-text text-transparent">
-          Lists
-        </h1>
-        <p class="text-muted-foreground mt-1.5 sm:mt-2 text-sm sm:text-base">
-          Manage your watchlists from IMDb, Trakt, Letterboxd, AniList, TMDB, Simkl, and more
-        </p>
-      </div>
-
-      <div class="flex flex-wrap items-center gap-2 sm:gap-3">
+    <PageHeader
+      title="Lists"
+      description="Manage watchlists from IMDb, Trakt, Letterboxd, AniList, TMDB, Simkl, and more."
+    >
+      <template #actions>
         <!-- View Mode Toggle -->
-        <div class="flex items-center gap-1 p-1 rounded-lg bg-black/20 border border-purple-500/20">
+        <div class="flex items-center gap-1 rounded-lg border border-purple-500/20 bg-black/20 p-1">
           <button
             type="button"
             :class="[
-              'p-1.5 rounded transition-all',
-              viewMode === 'grid' 
-                ? 'bg-purple-500/20 text-purple-300' 
+              'rounded p-1.5 transition-colors',
+              viewMode === 'grid'
+                ? 'bg-purple-500/20 text-purple-200'
                 : 'text-muted-foreground hover:text-foreground'
             ]"
+            aria-label="Grid view"
             @click="viewMode = 'grid'"
-            title="Grid View"
           >
             <component :is="GridIcon" :size="16" />
           </button>
           <button
             type="button"
             :class="[
-              'p-1.5 rounded transition-all',
-              viewMode === 'list' 
-                ? 'bg-purple-500/20 text-purple-300' 
+              'rounded p-1.5 transition-colors',
+              viewMode === 'list'
+                ? 'bg-purple-500/20 text-purple-200'
                 : 'text-muted-foreground hover:text-foreground'
             ]"
+            aria-label="List view"
             @click="viewMode = 'list'"
-            title="List View"
           >
             <component :is="ListIcon" :size="16" />
           </button>
@@ -46,32 +40,27 @@
         <Button
           variant="ghost"
           :icon="UploadIcon"
-          @click="showImportModal = true"
-          class="touch-manipulation text-xs sm:text-sm"
           size="sm"
+          @click="showImportModal = true"
         >
-          <span class="hidden sm:inline">Import</span>
-          <span class="sm:hidden">Import</span>
+          Import
         </Button>
 
         <Button
           v-if="listsStore.filteredLists.length > 0"
           variant="ghost"
           :icon="DownloadIcon"
-          @click="handleExportLists"
-          class="touch-manipulation text-xs sm:text-sm"
           size="sm"
+          @click="handleExportLists"
         >
-          <span class="hidden sm:inline">Export</span>
-          <span class="sm:hidden">Export</span>
+          Export
         </Button>
 
         <Button
           variant="ghost"
           :icon="selectionMode ? XIcon : CheckSquareIcon"
-          @click="toggleSelectionMode"
-          class="touch-manipulation text-xs sm:text-sm"
           size="sm"
+          @click="toggleSelectionMode"
         >
           {{ selectionMode ? 'Cancel' : 'Select' }}
         </Button>
@@ -80,9 +69,8 @@
           variant="secondary"
           :icon="RefreshIcon"
           :loading="listsStore.loading"
-          @click="handleRefresh"
-          class="touch-manipulation text-xs sm:text-sm"
           size="sm"
+          @click="handleRefresh"
         >
           Refresh
         </Button>
@@ -90,14 +78,13 @@
         <Button
           variant="primary"
           :icon="PlusIcon"
-          @click="showAddModal = true"
-          class="touch-manipulation text-xs sm:text-sm flex-1 sm:flex-initial"
           size="sm"
+          @click="showAddModal = true"
         >
           Add List
         </Button>
-      </div>
-    </div>
+      </template>
+    </PageHeader>
 
     <!-- Filters -->
     <ListFilters />
@@ -152,7 +139,7 @@
               </div>
               <div :class="[
                 'p-3 sm:p-4 rounded-xl transition-all duration-300',
-                listsStore.hasActiveFilters 
+                listsStore.hasActiveFilters
                   ? 'bg-gradient-to-br from-green-500/20 to-emerald-600/20 group-hover/stat:from-green-500/30 group-hover/stat:to-emerald-600/30'
                   : 'bg-gradient-to-br from-gray-500/20 to-gray-600/20 group-hover/stat:from-gray-500/30 group-hover/stat:to-gray-600/30'
               ]">
@@ -350,19 +337,19 @@ const logDiag = (...args: any[]) => {
 // Setup automatic refresh polling
 const setupAutoRefresh = () => {
   if (!process.client) return
-  
+
   // Prevent duplicate polling loops
   if (autoRefreshStarted && refreshTimeout) {
     return
   }
   autoRefreshStarted = true
-  
+
   // Clear existing timeout
   if (refreshTimeout) {
     clearTimeout(refreshTimeout)
     refreshTimeout = null
   }
-  
+
   // Poll more frequently when sync is active, less frequently when idle
   const getPollInterval = () => {
     try {
@@ -381,12 +368,12 @@ const setupAutoRefresh = () => {
     }
     return 15000 // 15 seconds when idle (more frequent than before)
   }
-  
+
   const poll = async () => {
     try {
       // Always refresh sync status to detect changes
       await syncStore.fetchLiveSyncStatus()
-      
+
       // Refresh lists if data is stale or sync is active
       try {
         if (listsStore.isStale || syncStore.isSyncing) {
@@ -403,7 +390,7 @@ const setupAutoRefresh = () => {
       refreshTimeout = setTimeout(poll, interval)
     }
   }
-  
+
   // Start polling
   poll()
 }
@@ -418,46 +405,46 @@ onBeforeMount(async () => {
 // Function to open add modal with retry logic
 const openAddModal = async (retryCount = 0) => {
   if (!process.client) return
-  
+
   // Prevent duplicate calls
   if (isOpeningModal && retryCount === 0) {
     console.log('[Lists] Modal already opening, skipping duplicate call')
     return
   }
-  
+
   if (retryCount === 0) {
     isOpeningModal = true
   }
-  
+
   const maxRetries = 3
   const retryDelay = 150
-  
+
   try {
     // Open modal first
     showAddModal.value = true
-    
+
     // Wait for modal component to be mounted and rendered
     await nextTick()
-    
+
     // Give additional time for modal to fully render
     // More time on retries to account for component mounting delays
     const waitTime = retryCount > 0 ? retryDelay * 2 : 100
     await new Promise(resolve => setTimeout(resolve, waitTime))
-    
+
     // Verify modal is actually visible in the DOM
     // This ensures the modal component has fully rendered
     await nextTick()
-    
+
     // Check if modal component is actually in the DOM (more reliable than checking ref)
     // Look for common modal selectors - check multiple times to be sure
     await new Promise(resolve => setTimeout(resolve, 100))
-    const modalExists = 
-      document.querySelector('[data-modal]') !== null || 
+    const modalExists =
+      document.querySelector('[data-modal]') !== null ||
       document.querySelector('.modal') !== null ||
       document.querySelector('[role="dialog"]') !== null ||
       document.querySelector('.modal-overlay') !== null ||
       showAddModal.value === true
-    
+
     // If modal didn't render and we haven't exceeded retries, try again
     if (retryCount < maxRetries && !modalExists) {
       console.log(`[Lists] Retrying modal open (attempt ${retryCount + 1}/${maxRetries})`)
@@ -467,15 +454,15 @@ const openAddModal = async (retryCount = 0) => {
       setTimeout(() => openAddModal(retryCount + 1), retryDelay)
       return
     }
-    
+
     // Don't automatically clean URL - let it stay in the URL bar while modal is open
     // URL will be cleaned when user closes the modal manually
-    
+
     // Clear sessionStorage flag (only on successful open, not retries)
     if (process.client && retryCount === 0 && modalExists) {
       sessionStorage.removeItem('listsync_open_add_modal')
     }
-    
+
     // Reset guard after successful open (only if modal exists)
     if (modalExists && retryCount === 0) {
       isOpeningModal = false
@@ -510,7 +497,7 @@ onUnmounted(() => {
     clearTimeout(visibilityRefreshTimeout)
     visibilityRefreshTimeout = null
   }
-  
+
   // Stop all watchers
   runtimeWatchStops.forEach((stop) => {
     try {
@@ -522,7 +509,7 @@ onUnmounted(() => {
   runtimeWatchStops.length = 0
   hasRegisteredRuntimeWatchers = false
   autoRefreshStarted = false
-  
+
   // Clean up global error handlers
   if (process.client) {
     if (globalErrorHandler) {
@@ -533,13 +520,13 @@ onUnmounted(() => {
       window.removeEventListener('unhandledrejection', globalRejectionHandler)
       globalRejectionHandler = null
     }
-    
+
     // Clean up visibility change handler
     if (visibilityChangeHandler && document) {
       document.removeEventListener('visibilitychange', visibilityChangeHandler)
       visibilityChangeHandler = null
     }
-    
+
     // Clean up storage and focus handlers
     if (storageEventHandler) {
       window.removeEventListener('storage', storageEventHandler)
@@ -550,7 +537,7 @@ onUnmounted(() => {
       focusEventHandler = null
     }
   }
-  
+
   // Reset initialization state
   isInitialized = false
 })
@@ -608,7 +595,7 @@ const registerRuntimeWatchers = () => {
 // Setup all watchers and event listeners in onMounted to avoid TDZ issues
 onMounted(async () => {
   console.log('[Lists] onMounted: Starting initialization')
-  
+
   // Attach global diagnostic hooks to capture runtime errors during init
   if (process.client) {
     globalErrorHandler = (event: ErrorEvent) => {
@@ -628,16 +615,16 @@ onMounted(async () => {
     if (saved === 'grid' || saved === 'list') {
       viewMode.value = saved
     }
-    
+
     // Initialize data - stores are already initialized at module level
     console.log('[Lists] onMounted: Initializing stores...')
-    
+
     try {
       // ALWAYS force fetch on mount to ensure fresh data when visiting the page
       console.log('[Lists] onMounted: Fetching lists...')
       await listsStore.fetchLists(true)
       console.log('[Lists] onMounted: Lists fetched successfully')
-      
+
       // Also fetch sync status to track sync state - MUST be done before watchers access it
       console.log('[Lists] onMounted: Fetching sync status...')
       await syncStore.fetchLiveSyncStatus()
@@ -648,10 +635,10 @@ onMounted(async () => {
       usersStore.fetchUsers().catch((err) => {
         console.error('[Lists] onMounted: Failed to fetch Seerr users:', err)
       })
-      
+
       // Wait for component to be fully rendered
       await nextTick()
-      
+
       // Mark as initialized - this allows watchers to start working
       console.log('[Lists] onMounted: Marking as initialized')
       isInitialized = true
@@ -660,11 +647,11 @@ onMounted(async () => {
       // Still mark as initialized to allow watchers to work
       isInitialized = true
     }
-    
+
     // NOW create route watchers AFTER stores are initialized
     // This prevents TDZ errors from accessing route during setup phase
     console.log('[Lists] onMounted: Creating route watchers...')
-    
+
     // Safety check: Ensure route and router are available
     if (!route || !router) {
       console.error('[Lists] onMounted: Route or router not available, skipping watcher creation')
@@ -672,7 +659,7 @@ onMounted(async () => {
       // Watch route query changes (for navigation from other pages AND initial load)
       const stopActionWatch = watch(() => route.query.action, async (action, oldAction) => {
         if (!process.client) return
-        
+
         if (action === 'add') {
           // Only open if it's actually changing to 'add' (not already set)
           // This prevents duplicate opens on initial load
@@ -696,7 +683,7 @@ onMounted(async () => {
       // Watch for route query changes to open list details modal
       const stopDetailsWatch = watch(() => route.query, async (newQuery) => {
         if (!newQuery?.list_type || !newQuery?.list_id || !process.client) return
-        
+
         // Wait for lists to be loaded
         if (listsStore.lists.length === 0) {
           try {
@@ -706,7 +693,7 @@ onMounted(async () => {
             return
           }
         }
-        
+
         const listType = newQuery.list_type as string
         const listId = newQuery.list_id as string
         const list = listsStore.lists.find(
@@ -721,11 +708,11 @@ onMounted(async () => {
         }
       }, { immediate: false })
       runtimeWatchStops.push(stopDetailsWatch)
-      
+
       // Watch for modal close to clean URL
       const stopModalWatch = watch(() => showAddModal.value, (isOpen, previousValue) => {
         if (!process.client || !route || !router) return
-        
+
         // Only clean URL when modal transitions from open (true) to closed (false)
         // This prevents cleaning URL when modal is already closed
         if (previousValue === true && isOpen === false && route.query.action === 'add') {
@@ -745,7 +732,7 @@ onMounted(async () => {
     // Setup automatic refresh polling (after stores are initialized)
     console.log('[Lists] onMounted: Setting up auto-refresh...')
     setupAutoRefresh()
-    
+
     // Manually check initial route state since watchers use immediate: false
     // This handles the case where user navigates directly to /lists?action=add
     if (route?.query?.action === 'add' && !isOpeningModal && !showAddModal.value) {
@@ -754,7 +741,7 @@ onMounted(async () => {
       await new Promise(resolve => setTimeout(resolve, 200))
       await openAddModal()
     }
-    
+
     // Check if we should open a specific list's details modal
     if (route.query.list_type && route.query.list_id) {
       const listType = route.query.list_type as string
@@ -770,7 +757,7 @@ onMounted(async () => {
         router.replace({ path: '/lists', query: {} })
       }
     }
-    
+
     // Check sessionStorage for modal flag (fallback)
     const shouldOpenModal = sessionStorage.getItem('listsync_open_add_modal') === 'true'
     if (shouldOpenModal && !showAddModal.value && !isOpeningModal) {
@@ -778,7 +765,7 @@ onMounted(async () => {
       await nextTick()
       await openAddModal()
     }
-    
+
     // Setup visibility change handler - store reference for cleanup
     visibilityChangeHandler = () => {
       if (!document) return
@@ -801,11 +788,11 @@ onMounted(async () => {
         }, 300) // Shorter delay for better UX
       }
     }
-    
+
     if (document) {
       document.addEventListener('visibilitychange', visibilityChangeHandler)
     }
-    
+
     // Setup storage event listeners - store reference for cleanup
     storageEventHandler = (e: StorageEvent) => {
       if (e.key === 'listsync_open_add_modal' && e.newValue === 'true') {
@@ -813,7 +800,7 @@ onMounted(async () => {
       }
     }
     window.addEventListener('storage', storageEventHandler)
-    
+
     // Check sessionStorage on focus (in case user switched tabs) - store reference for cleanup
     focusEventHandler = () => {
       if (sessionStorage.getItem('listsync_open_add_modal') === 'true') {
@@ -821,7 +808,7 @@ onMounted(async () => {
       }
     }
     window.addEventListener('focus', focusEventHandler)
-    
+
     // Cleanup is handled in the consolidated onUnmounted
   }
 })
@@ -874,7 +861,7 @@ const handleSyncList = async (listType: string, listId: string) => {
 const handleDeleteList = async (listType: string, listId: string) => {
   // Check if user has "don't ask again" preference
   const dontAskAgain = process.client && localStorage.getItem('listsDeleteDontAsk') === 'true'
-  
+
   if (!dontAskAgain) {
     // Show confirmation modal
     showDeleteModal.value = true
@@ -962,7 +949,7 @@ const handleBulkSync = async () => {
 
 const handleBulkDelete = async () => {
   const listsToDelete: Array<{ type: string; id: string }> = []
-  
+
   for (const key of selectedLists.value) {
     const [listType, listId] = key.split('-')
     listsToDelete.push({ type: listType, id: listId })
@@ -990,7 +977,7 @@ const handleCancelSync = () => {
 // Export lists to text file
 const handleExportLists = () => {
   if (!process.client) return
-  
+
   try {
     const lists = listsStore.filteredLists
     if (lists.length === 0) {
@@ -1019,23 +1006,23 @@ const handleExportLists = () => {
     Object.entries(groupedByType).forEach(([type, typeLists]) => {
       content += `\n${type.toUpperCase()} Lists (${typeLists.length})\n`
       content += '-'.repeat(50) + '\n'
-      
+
       typeLists.forEach((list, index) => {
         content += `\n${index + 1}. ${list.display_name || list.list_id}\n`
         content += `   Type: ${list.list_type}\n`
         content += `   ID: ${list.list_id}\n`
-        
+
         const url = list.url || list.list_url
         if (url) {
           content += `   URL: ${url}\n`
         } else {
           content += `   URL: N/A\n`
         }
-        
+
         if (list.item_count !== undefined) {
           content += `   Items: ${list.item_count}\n`
         }
-        
+
         if (list.last_synced) {
           const lastSynced = new Date(list.last_synced)
           content += `   Last Synced: ${lastSynced.toLocaleString()}\n`
@@ -1098,4 +1085,3 @@ const openListDetails = (list: List) => {
   showDetailsModal.value = true
 }
 </script>
-

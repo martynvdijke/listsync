@@ -20,12 +20,12 @@ var settingKeys = []string{
 	"gotify_url", "gotify_token", "gotify_enabled",
 	"trakt_client_id",
 	"frontend_domain", "backend_domain", "nuxt_public_api_url",
-	"imdb_lists", "trakt_lists", "trakt_special_lists", "trakt_special_items_limit",
+	"imdb_lists", "imdb_browser_ws", "trakt_lists", "trakt_special_lists", "trakt_special_items_limit",
 	"letterboxd_lists", "anilist_lists", "mdblist_lists", "stevenlu_lists",
 	"tmdb_key", "tmdb_lists", "tvdb_lists", "simkl_lists",
 }
 
-// clearSettingsEnv makes a test hermetic: all 26 variables are unset, then
+// clearSettingsEnv makes a test hermetic: all 27 variables are unset, then
 // restored afterwards. os.LookupEnv is honoured by the reader, so ambient
 // values would otherwise leak into the defaults.
 func clearSettingsEnv(t *testing.T) {
@@ -266,6 +266,34 @@ func TestMaskedKeys(t *testing.T) {
 	values = configFor(t, &fakeStore{count: 0}, env)
 	if values.TmdbKey != "****5678" {
 		t.Fatalf("env tmdb_key = %q, want ****5678", values.TmdbKey)
+	}
+}
+
+func TestImdbBrowserWSResolution(t *testing.T) {
+	clearSettingsEnv(t)
+
+	// Default is empty.
+	if got := configFor(t, &fakeStore{count: 0}, noEnv).ImdbBrowserWS; got != "" {
+		t.Fatalf("default imdb_browser_ws = %q, want empty", got)
+	}
+
+	// Environment seeds the value when no DB setting exists.
+	env := func(key string) string {
+		if key == "IMDB_BROWSER_WS" {
+			return "ws://env-sockpuppet:3000/"
+		}
+		return ""
+	}
+	if got := configFor(t, &fakeStore{count: 0}, env).ImdbBrowserWS; got != "ws://env-sockpuppet:3000/" {
+		t.Fatalf("env imdb_browser_ws = %q, want env value", got)
+	}
+
+	// A DB setting wins over the environment, and it is not masked.
+	st := &fakeStore{count: 1, rows: []store.SettingRow{
+		row("imdb_browser_ws", "wss://db-sockpuppet:3000/", "string"),
+	}}
+	if got := configFor(t, st, env).ImdbBrowserWS; got != "wss://db-sockpuppet:3000/" {
+		t.Fatalf("DB imdb_browser_ws = %q, want DB value", got)
 	}
 }
 

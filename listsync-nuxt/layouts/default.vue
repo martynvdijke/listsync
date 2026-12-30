@@ -20,29 +20,29 @@
     <!-- Main Content -->
     <div class="flex flex-col flex-1 overflow-hidden relative z-10">
       <!-- Mobile Header -->
-      <header class="flex items-center justify-between px-6 py-4 border-b border-purple-500/20 lg:hidden">
+      <header class="flex items-center justify-between border-b border-purple-500/20 px-4 py-3 lg:hidden">
         <button
           type="button"
-          class="p-2 rounded-lg hover:bg-white/5 transition-colors text-foreground"
+          class="rounded-lg p-2 text-foreground transition-colors hover:bg-white/5"
           @click="uiStore.toggleMobileMenu"
           aria-label="Open menu"
         >
           <component :is="MenuIcon" :size="24" />
         </button>
 
-        <h1 class="text-lg font-bold">ListSync</h1>
+        <span class="text-base font-semibold">ListSync</span>
 
         <div class="w-10" /> <!-- Spacer for centering -->
       </header>
 
       <!-- Page Content -->
-      <main class="flex-1 overflow-y-auto custom-scrollbar floating-orbs relative">
-        <div class="container mx-auto px-4 py-8 max-w-7xl">
+      <div class="relative flex-1 overflow-y-auto custom-scrollbar floating-orbs">
+        <div class="container mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">
           <ErrorBoundary>
             <slot />
           </ErrorBoundary>
         </div>
-      </main>
+      </div>
     </div>
 
   </div>

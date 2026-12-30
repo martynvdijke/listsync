@@ -1,26 +1,21 @@
 <template>
-  <div class="space-y-6 sm:space-y-8 px-2 sm:px-0">
-    <!-- Page Header -->
-    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4">
-      <div>
-        <h1 class="text-2xl sm:text-3xl md:text-4xl font-bold text-foreground titillium-web-bold bg-gradient-to-r from-purple-400 to-purple-600 bg-clip-text text-transparent">
-          Sync Management
-        </h1>
-        <p class="text-muted-foreground mt-1.5 sm:mt-2 text-sm sm:text-base">
-          Trigger and monitor synchronization operations
-        </p>
-      </div>
-
-      <Button
-        variant="primary"
-        :icon="RefreshIcon"
-        :loading="isRefreshing"
-        @click="handleRefresh"
-        class="w-full sm:w-auto touch-manipulation"
-      >
-        Refresh
-      </Button>
-    </div>
+  <div class="space-y-6">
+    <PageHeader
+      title="Sync"
+      description="Start, stop, and monitor synchronization."
+    >
+      <template #actions>
+        <Button
+          variant="primary"
+          :icon="RefreshIcon"
+          :loading="isRefreshing"
+          class="w-full sm:w-auto"
+          @click="handleRefresh"
+        >
+          Refresh
+        </Button>
+      </template>
+    </PageHeader>
 
     <!-- Loading State -->
     <div v-if="isInitialLoading" class="flex items-center justify-center py-20">
@@ -157,26 +152,26 @@ const handleUpdateInterval = async (newInterval: number) => {
 // Fetch data on mount
 onMounted(async () => {
   await fetchSyncData()
-  
+
   // Auto-refresh every 5 seconds when syncing, 30 seconds otherwise (client-side only)
   if (process.client) {
     let pollingInterval: NodeJS.Timeout | null = null
-    
+
     const startPolling = () => {
       if (pollingInterval) {
         clearInterval(pollingInterval)
       }
-      
+
       const poll = async () => {
         await Promise.all([
           syncStore.fetchLiveSyncStatus(),
           systemStore.checkHealth(),
         ])
       }
-      
+
       // Poll immediately
       poll()
-      
+
       // Then poll at dynamic interval
       const updateInterval = () => {
         const interval = syncStore.isSyncing ? 5000 : 30000
@@ -185,17 +180,17 @@ onMounted(async () => {
         }
         pollingInterval = setInterval(poll, interval)
       }
-      
+
       updateInterval()
-      
+
       // Watch for sync status changes and update interval
       watch(() => syncStore.isSyncing, () => {
         updateInterval()
       }, { immediate: false })
     }
-    
+
     startPolling()
-    
+
     // Cleanup on unmount
     onUnmounted(() => {
       if (pollingInterval) {
@@ -218,4 +213,3 @@ onMounted(async () => {
   transform: translateY(-10px);
 }
 </style>
-

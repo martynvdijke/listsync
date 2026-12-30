@@ -1,5 +1,5 @@
 <template>
-  <div class="space-y-8 pb-24 lg:pb-8 relative">
+  <div class="relative space-y-6 pb-24 lg:pb-8">
     <!-- Scroll to Top Button -->
     <Transition name="fade">
       <button
@@ -12,23 +12,17 @@
       </button>
     </Transition>
 
-    <!-- Page Header -->
-    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
-      <div>
-        <h1 class="text-4xl font-bold text-foreground titillium-web-bold bg-gradient-to-r from-purple-400 to-purple-600 bg-clip-text text-transparent">
-          All Synced Items
-        </h1>
-        <p class="text-muted-foreground mt-2 text-base">
-          Browse and manage your entire synced media library
-        </p>
-      </div>
-
-      <div class="flex items-center gap-3">
+    <PageHeader
+      title="All Synced Items"
+      description="Browse and manage your synced media library."
+    >
+      <template #actions>
         <div class="flex items-center gap-2">
-          <span class="text-sm text-muted-foreground">Layout:</span>
+          <span class="text-xs text-muted-foreground">Layout</span>
           <Button
             :variant="displayMode === 'grid' ? 'primary' : 'secondary'"
             size="sm"
+            aria-label="Grid view"
             @click="displayMode = 'grid'"
           >
             <LayoutGridIcon :size="16" />
@@ -36,6 +30,7 @@
           <Button
             :variant="displayMode === 'table' ? 'primary' : 'secondary'"
             size="sm"
+            aria-label="Table view"
             @click="displayMode = 'table'"
           >
             <TableIcon :size="16" />
@@ -58,8 +53,8 @@
         >
           Refresh
         </Button>
-      </div>
-    </div>
+      </template>
+    </PageHeader>
 
     <!-- Stats Cards -->
     <div class="grid grid-cols-1 md:grid-cols-4 gap-3">

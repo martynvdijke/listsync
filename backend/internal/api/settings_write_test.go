@@ -234,6 +234,38 @@ func TestSettingsWriteURLCheck(t *testing.T) {
 	}
 }
 
+func TestSettingsWriteImdbBrowserWS(t *testing.T) {
+	fake := &writeTestStore{}
+	handler := settingsWriteHandler(t, fake, testCipher(t))
+
+	recorder := settingsWritePost(t, handler, `{"imdb_browser_ws": "wss://sockpuppetbrowser:3000/"}`)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	if len(fake.saved) != 1 || fake.saved[0].Key != "imdb_browser_ws" ||
+		fake.saved[0].Value != "wss://sockpuppetbrowser:3000/" ||
+		fake.saved[0].SettingType != "string" || fake.saved[0].Encrypted {
+		t.Fatalf("saved = %#v, want plaintext string imdb_browser_ws", fake.saved)
+	}
+
+	// A non-WebSocket URL is rejected and nothing is saved.
+	fake = &writeTestStore{}
+	handler = settingsWriteHandler(t, fake, testCipher(t))
+	recorder = settingsWritePost(t, handler, `{"imdb_browser_ws": "http://sockpuppetbrowser:3000/"}`)
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", recorder.Code)
+	}
+	body := seerrDecode(t, recorder)
+	detail, _ := body["detail"].(map[string]any)
+	errors, _ := detail["errors"].(map[string]any)
+	if errors["imdb_browser_ws"] != "IMDb browser WebSocket URL must be a valid ws:// or wss:// URL" {
+		t.Fatalf("imdb_browser_ws error = %#v", errors["imdb_browser_ws"])
+	}
+	if len(fake.saved) != 0 {
+		t.Fatalf("saved after validation failure: %#v", fake.saved)
+	}
+}
+
 func TestSettingsWriteStoreError(t *testing.T) {
 	fake := &writeTestStore{saveErr: fmt.Errorf("db down")}
 	handler := settingsWriteHandler(t, fake, testCipher(t))

@@ -6,7 +6,7 @@
         <Button
           variant="ghost"
           size="sm"
-          @click="$router.push('/recent-activity')"
+          @click="$router.push('/history?tab=recent')"
         >
           View All
         </Button>
@@ -100,7 +100,7 @@ const getStatusIcon = (status: string) => {
 
 const getStatusClasses = (status: string) => {
   const baseClasses = 'flex items-center justify-center w-8 h-8 rounded-lg'
-  
+
   const statusClasses: Record<string, string> = {
     synced: 'bg-green-500/20 text-green-400',
     requested: 'bg-green-500/20 text-green-400',
@@ -139,4 +139,3 @@ const getActionText = (action: string) => {
   return actionMap[action] || action.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase())
 }
 </script>
-

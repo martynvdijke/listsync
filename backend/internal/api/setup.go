@@ -147,6 +147,7 @@ func (s *server) migrateEnvToDatabase(ctx context.Context) (int, error) {
 		{"backend_domain", env("BACKEND_DOMAIN", "http://localhost:4222")},
 		{"nuxt_public_api_url", env("NUXT_PUBLIC_API_URL", "http://localhost:4222")},
 		{"imdb_lists", env("IMDB_LISTS", "")},
+		{"imdb_browser_ws", env("IMDB_BROWSER_WS", "")},
 		{"trakt_lists", env("TRAKT_LISTS", "")},
 		{"trakt_special_lists", env("TRAKT_SPECIAL_LISTS", "")},
 		{"trakt_special_items_limit", traktLimit},

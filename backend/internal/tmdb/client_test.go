@@ -16,10 +16,11 @@ func newTestClient(t *testing.T, srv *httptest.Server) *Client {
 	return c
 }
 
-// capture records the last request's path and query.
+// capture records the last request's path, query and Authorization header.
 type capture struct {
 	path  string
 	query url.Values
+	auth  string
 }
 
 // server answers every request with body/status and records the request.
@@ -29,6 +30,7 @@ func server(t *testing.T, status int, body string) (*httptest.Server, *capture) 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cap.path = r.URL.Path
 		cap.query = r.URL.Query()
+		cap.auth = r.Header.Get("Authorization")
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(status)
 		_, _ = w.Write([]byte(body))
@@ -98,6 +100,62 @@ func TestResolveIMDBIDMovie(t *testing.T) {
 	}
 	if got := cap.query.Get("language"); got != "en-US" {
 		t.Errorf("language = %q; want en-US", got)
+	}
+}
+
+func TestV4ReadTokenUsesBearerAuth(t *testing.T) {
+	token := "eyJhbGciOiJIUzI1NiJ9.eyJzY29wZXMiOlsiYXBpX3JlYWQiXX0.c2lnbmF0dXJl"
+	type request struct {
+		path  string
+		query url.Values
+		auth  string
+	}
+	var requests []request
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, request{path: r.URL.Path, query: r.URL.Query(), auth: r.Header.Get("Authorization")})
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/find/tt1568921":
+			_, _ = w.Write([]byte(`{"movie_results":[{"id":51739,"title":"Arrietty"}],"tv_results":[]}`))
+		case "/search/movie":
+			_, _ = w.Write([]byte(`{"results":[{"id":51739,"title":"Arrietty","release_date":"2010-07-17"}]}`))
+		case "/movie/51739":
+			_, _ = w.Write([]byte(`{"id":51739,"title":"The Secret World of Arrietty","release_date":"2010-07-17"}`))
+		default:
+			t.Errorf("unexpected path %q", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	c := New(Config{APIKey: token, HTTPClient: srv.Client()})
+	c.baseURL = srv.URL
+	ctx := context.Background()
+
+	found, err := c.ResolveIMDBID(ctx, "tt1568921", "movie")
+	if err != nil || found == nil || found.TMDBID != 51739 {
+		t.Fatalf("ResolveIMDBID = %+v, %v; want 51739", found, err)
+	}
+	year := 2010
+	found, err = c.SearchByTitle(ctx, "Arrietty", &year, "movie")
+	if err != nil || found == nil || found.TMDBID != 51739 {
+		t.Fatalf("SearchByTitle = %+v, %v; want 51739", found, err)
+	}
+	details, err := c.GetDetails(ctx, 51739, "movie")
+	if err != nil || details == nil || details.Title == "" {
+		t.Fatalf("GetDetails = %+v, %v; want details", details, err)
+	}
+
+	if len(requests) != 3 {
+		t.Fatalf("requests = %d, want 3", len(requests))
+	}
+	for _, req := range requests {
+		if req.auth != "Bearer "+token {
+			t.Errorf("%s Authorization = %q, want Bearer token", req.path, req.auth)
+		}
+		if req.query.Has("api_key") {
+			t.Errorf("%s sent api_key query param with a v4 token", req.path)
+		}
 	}
 }
 

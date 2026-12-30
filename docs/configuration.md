@@ -258,8 +258,8 @@ ANILIST_LISTS=username/animelist/Planning
 
 ### TMDB Lists
 
-TMDB lists are fetched over the public API; a `TMDB_KEY` is recommended for ID
-resolution.
+TMDB lists are fetched over the public API; a `TMDB_KEY` (a v3 API key or a v4
+API Read Access Token) is recommended for ID resolution.
 
 ```bash
 TMDB_LISTS=https://www.themoviedb.org/list/12345

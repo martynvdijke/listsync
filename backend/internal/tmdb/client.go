@@ -92,9 +92,32 @@ func kind(mediaType string) string {
 	return "movie"
 }
 
+// isV4Token reports whether key is a TMDB v4 JWT read access token rather than
+// a v3 API key. Both are accepted from settings; v4 tokens authenticate with
+// an Authorization header instead of the api_key query parameter.
+func isV4Token(key string) bool {
+	key = strings.TrimSpace(key)
+	if !strings.HasPrefix(key, "eyJ") {
+		return false
+	}
+	parts := strings.Split(key, ".")
+	if len(parts) != 3 {
+		return false
+	}
+	return parts[0] != "" && parts[1] != "" && parts[2] != ""
+}
+
 // getJSON performs one GET and one JSON decode. Any failure is an error here;
 // callers turn that into a nil result to match Python's _get_json.
 func (c *Client) getJSON(ctx context.Context, path string, params url.Values, out any) error {
+	if params == nil {
+		params = url.Values{}
+	}
+	v4 := isV4Token(c.apiKey)
+	if !v4 {
+		params.Set("api_key", c.apiKey)
+	}
+
 	u := c.baseURL + path
 	if len(params) > 0 {
 		u += "?" + params.Encode()
@@ -103,6 +126,9 @@ func (c *Client) getJSON(ctx context.Context, path string, params url.Values, ou
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
 		return err
+	}
+	if v4 {
+		req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(c.apiKey))
 	}
 
 	resp, err := c.http.Do(req)
@@ -157,7 +183,6 @@ func (c *Client) ResolveIMDBID(ctx context.Context, imdbID, mediaType string) (*
 	}
 
 	params := url.Values{}
-	params.Set("api_key", c.apiKey)
 	params.Set("external_source", "imdb_id")
 	params.Set("language", "en-US")
 
@@ -207,7 +232,6 @@ func (c *Client) SearchByTitle(ctx context.Context, title string, year *int, med
 
 	k := kind(mediaType)
 	params := url.Values{}
-	params.Set("api_key", c.apiKey)
 	params.Set("query", title)
 	params.Set("include_adult", "false")
 	params.Set("language", "en-US")
@@ -310,7 +334,6 @@ func (c *Client) GetDetails(ctx context.Context, tmdbID int, mediaType string) (
 	}
 
 	params := url.Values{}
-	params.Set("api_key", c.apiKey)
 
 	if !c.lookup(ctx, "/"+k+"/"+strconv.Itoa(tmdbID), params, &data) {
 		return nil, nil

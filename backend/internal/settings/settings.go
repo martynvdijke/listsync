@@ -223,6 +223,9 @@ func (r *Reader) loadCache(ctx context.Context) map[string]store.SettingRow {
 }
 
 // resolve applies Python precedence: DB cache, then environment, then default.
+// An empty stored secret (for example an empty encrypted tmdb_key row left by
+// a settings save) is treated as unset so it does not shadow an environment
+// credential.
 func (r *Reader) resolve(cache map[string]store.SettingRow, key string, def any) any {
 	if row, ok := cache[key]; ok {
 		value := row.Value
@@ -231,7 +234,11 @@ func (r *Reader) resolve(cache map[string]store.SettingRow, key string, def any)
 			// does the same, which is why this never panics.
 			value = r.cipher.Decrypt(value)
 		}
-		return coerce(row.SettingType, value)
+		resolved := coerce(row.SettingType, value)
+		text, isString := resolved.(string)
+		if !isString || text != "" || !secret.IsSensitive(key) {
+			return resolved
+		}
 	}
 	envKey := strings.ToUpper(key)
 	if value, ok := r.lookupEnv(envKey); ok {

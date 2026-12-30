@@ -308,6 +308,28 @@ func TestEncryptedValueWithoutCipherBecomesEmpty(t *testing.T) {
 	}
 }
 
+func TestEmptyStoredSecretFallsBackToEnv(t *testing.T) {
+	clearSettingsEnv(t)
+	token := "eyJhbGciOiJIUzI1NiJ9.eyJzY29wZXMiOlsiYXBpX3JlYWQiXX0.c2lnbmF0dXJl"
+	st := &fakeStore{count: 1, rows: []store.SettingRow{
+		encryptedRow("tmdb_key", "", "string"),
+	}}
+	env := func(key string) string {
+		if key == "TMDB_KEY" {
+			return token
+		}
+		return ""
+	}
+
+	raw, err := settings.NewReader(st, nil, env).Raw(context.Background())
+	if err != nil {
+		t.Fatalf("Raw() error = %v", err)
+	}
+	if raw.TmdbKey != token {
+		t.Fatalf("tmdb_key = %q, want env fallback", raw.TmdbKey)
+	}
+}
+
 func TestEncryptedValueIsMaskedAfterDecryption(t *testing.T) {
 	clearSettingsEnv(t)
 	key := make([]byte, 32)

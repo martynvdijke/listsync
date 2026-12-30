@@ -1,3 +1,10 @@
+## [2.6.1](https://github.com/martynvdijke/listsync/compare/v2.6.0...v2.6.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **imdb:** wait for browser page to finish streaming ([f38e59a](https://github.com/martynvdijke/listsync/commit/f38e59a5b6ab048c9ca2b47e98dd85d4a623415e))
+
 # [2.6.0](https://github.com/martynvdijke/listsync/compare/v2.5.3...v2.6.0) (2026-12-28)
 
 

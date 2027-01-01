@@ -1,3 +1,5 @@
+## [2.8.1](https://github.com/martynvdijke/listsync/compare/v2.8.0...v2.8.1) (2027-01-01)
+
 # [2.8.0](https://github.com/martynvdijke/listsync/compare/v2.7.0...v2.8.0) (2026-12-30)
 
 
